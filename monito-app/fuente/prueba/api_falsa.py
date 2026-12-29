@@ -20,6 +20,8 @@ class H(BaseHTTPRequestHandler):
             r = {"avance": 40, "claro": True, "mensaje": "Ya veo tu introducción sobre las causas. ¿Qué ejemplo pondrías para la primera?", "cara": "feliz"}
         elif "capturas" in t:
             r = {"avance": "si", "mensaje": "Lograste dos causas con su ejemplo.", "cara": "fiesta"}
+        elif "¿Se nota que lo distrae?" in t:
+            r = {"distrae": "juegos" in t}
         elif "Saca la actividad" in t:
             r = {"titulo": "Actividad integradora 2: La célula", "instrucciones": "Elabora un cuadro comparativo de la célula animal y la vegetal." + (" DEL PDF" if "[Guía" in t else ""), "rubrica": "Claridad 40%", "es_tarea": True}
         elif "parte la tarea" in t:

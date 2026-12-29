@@ -356,6 +356,11 @@ class App(Gtk.Application):
             self.muestra()
         elif op == "pausar":
             self.moni("pausar()")
+        elif op == "sirve":
+            self.moni("sirve()")
+        elif op == "vuelve":
+            self.moni("vuelve()")
+            threading.Thread(target=servicio, args=({"op": "a_ext", "dato": {"tipo": "vuelve"}},), daemon=True).start()
         elif op == "rechaza":
             self.moni("rechaza()")
         elif op == "acepta":
@@ -406,6 +411,8 @@ class App(Gtk.Application):
                 f({**e, "ok": not e.get("error"), "adjuntos": e.get("adjuntos") or []})
         elif t == "parece_tarea":
             self.moni(f"ofrece({json.dumps(e)})")
+        elif t == "sitio":
+            self.moni(f"sitio({json.dumps({k: str(e.get(k) or '')[:120] for k in ('sitio', 'titulo')})})")
         elif t == "aviso":
             self.moni(f"aviso({json.dumps(str(e.get('texto'))[:300])})")
         elif t == "ordenes":

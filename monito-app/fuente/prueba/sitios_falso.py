@@ -16,7 +16,7 @@ P = "/srv/deb/etc/brave/policies/managed/monito-prueba.json"
 def politica():
     """Reescribe la lista permitida, como hará el script real."""
     from urllib.parse import urlsplit
-    ok = ["sep.gob.mx", "127.0.0.1", "chrome-extension://*"] + [urlsplit(u).hostname for u in extra]
+    ok = ["sep.gob.mx", "127.0.0.1", "juegos.ejemplo.org", "chrome-extension://*"] + [urlsplit(u).hostname for u in extra]
     if time.time() < fin:
         ok.append("youtube.com")
     os.makedirs(os.path.dirname(P), exist_ok=True)
