@@ -1,0 +1,8 @@
+# Nunca subir llaves ni claves: este repositorio es público
+*.pem
+*.key
+.env
+clave
+clave.nueva
+__pycache__/
+*.pyc

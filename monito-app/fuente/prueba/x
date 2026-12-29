@@ -1,0 +1,5 @@
+#!/bin/bash
+# x foto NOMBRE | x CUALQUIER ORDEN  (dentro de la sesión del alumno)
+D=/srv/deb
+if [ "$1" = foto ]; then chroot --userspec=alumno $D env DISPLAY=:7 HOME=/home/alumno import -window root /home/alumno/f.png && cp $D/home/alumno/f.png /tmp/$2.png
+else chroot --userspec=alumno $D env DISPLAY=:7 HOME=/home/alumno XDG_RUNTIME_DIR=/run/user/$(chroot $D id -u alumno) DBUS_SESSION_BUS_ADDRESS="$(cat $D/home/alumno/bus)" "$@"; fi

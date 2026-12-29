@@ -1,0 +1,2 @@
+(nohup python3 portal.py >/tmp/portal.log 2>&1 &)
+bash brave.sh --user-data-dir=/home/alumno/p5 https://127.0.0.1:9443/; sleep 9; ls /srv/deb/home/alumno/p5/Default/Extensions/fgcc*; ./x xdotool key ctrl+l; ./x xdotool type 'https://prueba.sep.gob.mx/actividad'; ./x xdotool key Return; sleep 4; ./x xdotool mousemove 180 469 click 1; sleep 12; ./x foto z3; tail -n 1 /tmp/sitios.log; cat /srv/deb/var/lib/monito/alumno/enlaces.json

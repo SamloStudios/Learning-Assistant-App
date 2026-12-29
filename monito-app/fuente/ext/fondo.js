@@ -1,0 +1,140 @@
+const HOST = 'mx.monito.puente';
+let puerto = null, portales = ['sep.gob.mx'], sig = 1;
+const espera = new Map(), clics = new Map(), ofrecidas = new Map();
+
+const esPortal = url => {
+  try { const u = new URL(url), h = u.hostname.toLowerCase(); return u.protocol === 'https:' && portales.some(p => h === p || h.endsWith('.' + p)); } catch { return false; }
+};
+const conecta = () => {
+  if (puerto) return;
+  try { puerto = chrome.runtime.connectNative(HOST); } catch { puerto = null; return; }
+  puerto.onMessage.addListener(m => {
+    if (m.id && espera.has(m.id)) { espera.get(m.id)(m); espera.delete(m.id); }
+    else if (m.portales) portales = m.portales;
+    else if (m.evento) evento(m.evento).catch(e => console.warn('monito', e));
+  });
+  puerto.onDisconnect.addListener(() => {
+    puerto = null;
+    for (const f of espera.values()) f({ ok: false, error: 'Se cortó la conexión con el monito' });
+    espera.clear();
+  });
+};
+const pide = m => new Promise(ok => {
+  conecta();
+  if (!puerto) return ok({ ok: false, error: 'Sin conexión con el monito' });
+  const id = sig++;
+  espera.set(id, ok);
+  puerto.postMessage({ ...m, id });
+});
+const aApp = dato => pide({ op: 'a_app', dato });
+
+// Brave tarda unos segundos en leer la lista nueva: se insiste hasta que la página abra
+const insiste = new Map();
+const PAUSAS = [3000, 4000, 5000, 6000, 8000, 10000];
+const abre = (id, url) => { insiste.set(id, { url, n: 0 }); otra(id); };
+const otra = id => {
+  const p = insiste.get(id);
+  if (!p) return;
+  if (p.n >= PAUSAS.length) { insiste.delete(id); aApp({ tipo: 'aviso', texto: 'La página no abrió. Vuelve a tocar el enlace en un momento.' }); return; }
+  setTimeout(() => insiste.get(id) === p && chrome.tabs.update(id, { url: p.url }).catch(() => insiste.delete(id)), PAUSAS[p.n++]);
+};
+
+// ---- Leer la tarea ----
+const lee = async tab => {
+  const partes = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['lector.js'] });
+  const r = partes.map(p => p.result).filter(Boolean);
+  const principal = r[0] || { titulo: tab.title, texto: '', adjuntos: [] };
+  // El contenido puede venir en un marco interno: se juntan los que tengan texto
+  const texto = r.map(x => x.texto).filter((t, i, l) => t.length > 40 && l.indexOf(t) === i).join('\n\n').slice(0, 60000);
+  const urls = new Set();
+  const adjuntos = r.flatMap(x => x.adjuntos).filter(a => !urls.has(a.url) && urls.add(a.url)).slice(0, 12);
+  return { url: tab.url, titulo: principal.titulo || tab.title || '', texto, adjuntos };
+};
+const parece = p => {
+  const t = (p.titulo + '\n' + p.texto).toLowerCase();
+  const pistas = [/actividad(es)? integradora/, /\bcasos?\b/, /instrucciones|indicaciones/, /r[uú]brica|criterios de evaluaci[oó]n/, /fecha (l[ií]mite|de entrega)|entregar|env[ií]o|agregar entrega/, /qu[eé] (voy a|vas a|necesito) (hacer|aprender)/, /\bforo\b/];
+  return t.length > 300 && pistas.filter(x => x.test(t)).length >= 2;
+};
+const enB64 = async b => { const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
+const documento = async (url, nombre) => {
+  const r = await fetch(url, { credentials: 'include' });
+  if (!r.ok) return { ok: false, error: 'El portal no dejó bajar el documento' };
+  const b = await r.arrayBuffer();
+  if (b.byteLength > 25e6) return { ok: false, error: 'El documento pasa de 25 MB' };
+  if (/text\/html/.test(r.headers.get('content-type') || '')) return { ok: false, error: 'Ese enlace abre una página, no un documento. Ábrelo y toca «Leer esta tarea»' };
+  return pide({ op: 'extraer', nombre: nombre || url.split('/').pop().split('?')[0], b64: await enB64(b) });
+};
+const activa = async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+
+async function evento(e) {
+  if (e.tipo === 'lee_activa') {
+    const tab = await activa();
+    if (!tab?.url || !/^https?:/.test(tab.url)) return aApp({ tipo: 'tarea', re: e.re, error: 'Abre la tarea en Brave y déjala al frente.' });
+    try {
+      if (/\.pdf($|\?)/i.test(tab.url)) { const d = await documento(tab.url); return aApp(d.ok ? { tipo: 'tarea', re: e.re, url: tab.url, titulo: d.nombre, texto: d.texto, adjuntos: [] } : { tipo: 'tarea', re: e.re, error: d.error }); }
+      return aApp({ tipo: 'tarea', re: e.re, ...await lee(tab) });
+    } catch { return aApp({ tipo: 'tarea', re: e.re, error: 'No pude leer esa página. Copia las instrucciones y pégalas.' }); }
+  }
+  if (e.tipo === 'baja') {
+    // Solo documentos de la página que se leyó, con la sesión del alumno
+    let d; try { d = await documento(e.url, e.nombre); } catch { d = { ok: false, error: 'No pude bajar el documento' }; }
+    return aApp({ tipo: 'documento', re: e.re, ok: d.ok, error: d.error, nombre: e.nombre, texto: d.texto });
+  }
+  if (e.tipo === 'descanso') {
+    // Se retoma lo que quedó abierto en el descanso anterior
+    const { guardadas = [] } = await chrome.storage.local.get('guardadas');
+    await chrome.storage.local.set({ guardadas: [] });
+    const urls = guardadas.length ? guardadas : ['https://www.youtube.com/'];
+    for (const [i, url] of urls.slice(0, 5).entries()) abre((await chrome.tabs.create({ active: i === 0 })).id, url);
+  }
+  if (e.tipo === 'revisa_pestanas') await revisa();
+}
+// La política no cierra lo que ya está abierto: al terminar el descanso lo cierra la extensión
+async function revisa() {
+  const tabs = (await chrome.tabs.query({})).filter(t => /^https?:/.test(t.url || ''));
+  const cierra = [];
+  for (const t of tabs) { const r = await pide({ op: 'permitido', url: t.url }); if (r.ok && r.permitido === false) cierra.push(t); }
+  if (!cierra.length) return;
+  const { guardadas = [] } = await chrome.storage.local.get('guardadas');
+  await chrome.storage.local.set({ guardadas: [...new Set([...cierra.map(t => t.url), ...guardadas])].slice(0, 5) });
+  if (cierra.length >= (await chrome.tabs.query({})).length) await chrome.tabs.create({});
+  await chrome.tabs.remove(cierra.map(t => t.id));
+}
+
+// ---- Avisar cuando se abre una tarea del portal ----
+chrome.tabs.onUpdated.addListener((id, c, tab) => {
+  if (c.status !== 'complete' || !esPortal(tab.url) || Date.now() - (ofrecidas.get(tab.url) || 0) < 3e5) return;
+  setTimeout(async () => {
+    try { const p = await lee(tab); if (parece(p)) { ofrecidas.set(tab.url, Date.now()); aApp({ tipo: 'parece_tarea', ...p }); } } catch { /* la pestaña se cerró */ }
+  }, 1200);
+});
+
+// ---- Enlaces del portal ----
+chrome.runtime.onMessage.addListener((m, de) => {
+  if (m.tipo === 'clic' && de.tab && esPortal(de.url)) clics.set(de.tab.id, { origen: de.url, t: Date.now() });
+});
+const hijas = new Map();
+chrome.webNavigation.onCreatedNavigationTarget.addListener(d => hijas.set(d.tabId, d.sourceTabId));
+chrome.webNavigation.onErrorOccurred.addListener(async d => {
+  if (d.frameId !== 0 || !/BLOCKED_BY_ADMINISTRATOR/.test(d.error) || !/^https?:/.test(d.url)) return;
+  if (insiste.has(d.tabId)) return otra(d.tabId);
+  const c = clics.get(d.tabId) || clics.get(hijas.get(d.tabId));
+  if (!c || Date.now() - c.t > 20000) return;
+  c.t = 0;
+  const r = await pide({ op: 'enlace', url: d.url, origen: c.origen });
+  if (r.ok) { abre(d.tabId, d.url); aApp({ tipo: 'aviso', texto: 'Es un enlace de tu tarea. Lo abro en unos segundos.' }); }
+  else aApp({ tipo: 'aviso', texto: 'No pude abrir ese enlace: ' + (r.error || 'intenta otra vez') });
+});
+// La página de inicio (127.0.0.1) carga en toda pestaña nueva y no cuenta como abierta
+chrome.webNavigation.onCompleted.addListener(d => { if (d.frameId === 0 && insiste.get(d.tabId)?.url && /^https?:/.test(d.url) && new URL(d.url).hostname !== '127.0.0.1') insiste.delete(d.tabId); });
+chrome.tabs.onRemoved.addListener(id => { insiste.delete(id); clics.delete(id); hijas.delete(id); });
+
+chrome.alarms.create('viva', { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener(conecta);
+chrome.runtime.onStartup.addListener(conecta);
+chrome.runtime.onInstalled.addListener(async () => {
+  conecta();
+  // Las páginas del portal que ya estaban abiertas aún no tienen el aviso de clics
+  for (const t of await chrome.tabs.query({})) if (esPortal(t.url)) chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ['pagina.js'] }).catch(() => {});
+});
+conecta();
