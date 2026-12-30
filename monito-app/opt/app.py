@@ -416,6 +416,8 @@ class App(Gtk.Application):
                 f({**e, "ok": not e.get("error"), "adjuntos": e.get("adjuntos") or []})
         elif t == "parece_tarea":
             self.moni(f"ofrece({json.dumps(e)})")
+        elif t == "leida":
+            self.moni(f"leida({json.dumps({k: str(e.get(k) or '')[:160] for k in ('titulo', 'como')})})")
         elif t == "aula":
             self.moni(f"enAula({json.dumps(str(e.get('url') or '')[:500])})")
         elif t == "sitio":
@@ -458,6 +460,11 @@ class App(Gtk.Application):
                 except OSError:
                     pass
             contesta({"ok": True})
+        elif op == "panel":  # el Panel del maestro es de pc-estudio y pide su propia contraseña
+            hay = os.path.exists("/usr/share/applications/pc-estudio-sitio.desktop")
+            if hay:
+                subprocess.Popen(["gtk-launch", "pc-estudio-sitio"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            contesta({"ok": True} if hay else {"ok": False, "error": "El Panel del maestro no está instalado en esta PC."})
         elif op == "abre_url":
             url = str(d.get("url") or "")
             if url.startswith("https://"):  # Brave aplica además su lista de sitios permitidos

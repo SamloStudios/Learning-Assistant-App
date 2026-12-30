@@ -177,6 +177,17 @@ r(" el('section',{},el('h3',{},'Registro de metas'),"," el('section',{},el('h3',
 r("$('bMaestro').hidden=true;","$('bMaestro').hidden=true;$('bAgenda').addEventListener('click',()=>{agenda();M?.llama('premio').then(r=>{premio=r.premio;if($('dmt')?.textContent==='Tu agenda')agenda()}).catch(()=>{})});")
 r('<button id="bMaestro" class="t">Maestro</button>','<button id="bAgenda" class="t">Agenda</button><button id="bMaestro" class="t">Maestro</button>')
 r(".reg{border-bottom",".pasos{display:flex;gap:6px}.pasos i{height:10px;flex:1;max-width:56px;border-radius:5px;background:var(--line)}.pasos i.si{background:var(--btn,#1f5a48)}.premio{display:grid;gap:10px}.pista.tono{background:var(--tint);margin:6px 0 10px}\n.reg{border-bottom")
+# --- primera prueba real: sin actividad abierta, diagnóstico y Panel del maestro
+r("agenda();M?.llama('premio')","agenda();miraBrave();M?.llama('premio')")
+r("ofrece,enAula,","ofrece,enAula,leida,")
+r("' de $'+S.tope+M?' dólares, según el uso real':' dólares, cálculo aproximado')","' de $'+S.tope+(M?' dólares, según el uso real':' dólares, cálculo aproximado'))")
+r("acuerdo:()=>{const fin=act();","""acuerdo:()=>{if(M&&!S.act&&!ocupado)return[el('h2',{},'¿Qué actividad vamos a hacer?'),el('p',{},'Abre una tarea o un cuestionario en el aula, con Brave. Se anota en tu agenda y {yo} te pregunta si la empiezan.'),el('div',{className:'fila'},bot('Ver mi agenda',()=>$('bAgenda').click(),'p'),bot('Escribir la tarea a mano',()=>maestro(true)),bot('Practicar con un ejemplo',()=>{S.act='ej';pinta()},'t'))];
+ const fin=act();""")
+r(" else if(f==='acuerdo'&&act()?.estado"," else if(f==='acuerdo'&&M&&!S.act){t='0:00';e='elige una actividad'}\n else if(f==='acuerdo'&&act()?.estado")
+r("solo_?'Tu tarea':'Vista del maestro'),","solo_?'Tu tarea':jefe?'Seguimiento del alumno':'Vista del maestro'),")
+r(" el('form',{onsubmit:e=>{e.preventDefault();const g=i=>"," jefe&&el('div',{className:'preg',style:'display:grid;gap:10px;margin-bottom:22px'},el('p',{},'Aquí ves el avance del alumno, le mandas una tarea y pones el tope de gasto. Las páginas bloqueadas y la regla del tiempo libre se cambian en el Panel del maestro.'),el('div',{className:'fila'},bot('Abrir el Panel del maestro',()=>M.llama('panel').catch(x=>{$('avp2').textContent=x.error}),'p')),el('span',{id:'avp2',className:'av',role:'alert'})),\n jefe&&el('h3',{},'Mandar una tarea'),jefe&&el('p',{className:'nota',style:'margin-bottom:10px'},'Es opcional: las actividades del aula se anotan solas cuando el alumno las abre.'),\n el('form',{onsubmit:e=>{e.preventDefault();const g=i=>")
+r("$('tt').textContent=S.tarea.titulo;","$('tt').textContent=M&&!S.act&&S.fase==='acuerdo'?'Sin actividad abierta':S.tarea.titulo;")
+r("const jefe=M?.rol==='maestro',T=S.tarea,","const jefe=M?.rol==='maestro',T=jefe&&ejemplo()?{titulo:'',pregunta:'',rubrica:'',metas:[],pistas:[],tips:[]}:S.tarea,")
 # --- nombre del personaje: se elige la primera vez y se cambia en Ajustes
 i=s.index("<script>\n{");cab,js=s[:i],s[i:]
 js=re.sub(r"\bMoni\b",'{yo}',js)

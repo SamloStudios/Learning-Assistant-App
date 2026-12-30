@@ -26,11 +26,12 @@ const casos = {
   debate: { ruta: '/mod/forum/discuss.php?d=3', html: marco('page-mod-forum-discuss', 'Foro: Consigna', 'Foro', `<article class="forumpost"><header>Asesor</header><div class="post-content-container">${INTRO} Responde con un ejemplo de tu comunidad.</div><article class="forumpost"><div class="post-content-container">Opino que… ${OTRO}</div></article></article>`), ve: p => assert(p.texto.includes(INTRO) && !p.texto.includes('Opino')), ofrece: true },
   curso: { ruta: '/course/view.php?id=2', html: marco('page-course-view-topics', 'Curso: Módulo 3', 'Módulo 3', `<ul><li class="activity">Actividad integradora 1. Instrucciones, fecha de entrega y rúbrica. Agregar entrega. ${INTRO} ${INTRO}</li><li class="activity resource"><img src="${B}/theme/image.php/moove/core/1/f/pdf-24"><a href="${B}/mod/resource/view.php?id=20">Guía de la semana<span class="accesshide"> Archivo</span></a></li><li class="activity"><img src="${B}/theme/image.php/moove/core/1/f/powerpoint-24"><a href="${B}/mod/resource/view.php?id=21">Diapositivas</a></li></ul>`), ve: p => assert.deepEqual(p.adjuntos.map(a => a.nombre), ['Guía de la semana']), ofrece: false },
   tablero: { ruta: '/my/', html: marco('page-my-index', 'Tablero', 'Tablero', `Actividad integradora 1: fecha de entrega, instrucciones y rúbrica. ${INTRO} ${INTRO}`), ofrece: false },
-  imagen: { ruta: '/mod/assign/view.php?id=13', html: marco('page-mod-assign-view', 'Actividad 3', 'Actividad 3', `<div id="intro"><img src="${B}/pluginfile.php/1/a.png"></div>`), ve: p => assert(p.texto.length < 40 && p.medios === 1), ofrece: false },
+  imagen: { ruta: '/mod/assign/view.php?id=13', html: marco('page-mod-assign-view', 'Actividad 3', 'Actividad 3', `<div id="intro"><img src="${B}/pluginfile.php/1/a.png"></div>`), ve: p => assert(p.texto.length < 40 && p.medios === 1), ofrece: true },
 };
 const fondo = fs.readFileSync(__dirname + '/../ext/fondo.js', 'utf8');
-const parece = eval('(' + fondo.match(/const parece = ([\s\S]*?\n});?\n/)[1].replace(/;$/, '') + ')');
 const esPortal = u => { const h = new URL(u).hostname; return h === 'sep.gob.mx' || h.endsWith('.sep.gob.mx'); };
+const esActividad = eval('(' + fondo.match(/const esActividad = (.*);\n/)[1] + ')');
+const parece = eval('(' + fondo.match(/const parece = ([\s\S]*?\n});?\n/)[1].replace(/;$/, '') + ')');
 (async () => {
   const b = await chromium.launch(), p = await b.newPage(); let fallas = 0;
   await p.route('**/*', r => { const c = Object.values(casos).find(c => B + c.ruta === r.request().url()); return c ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: c.html }) : r.abort(); });

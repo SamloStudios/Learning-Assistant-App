@@ -29,7 +29,8 @@ Para quitarlo: `sudo bash instalar.sh --quitar`. Con `--todo` también borra los
 - En los cuestionarios solo lee la página de inicio. No lee, captura ni contesta las preguntas de un intento.
 - Para cerrar una tarea, el monito compara el trabajo completo (documento o capturas) con las instrucciones y la rúbrica. Si falta algo, lo convierte en metas. Un cuestionario se cierra cuando el aula muestra el intento terminado. Sin clave de la IA no se pueden cerrar tareas.
 - Tiempo libre: cada actividad terminada da 1 hora, que se usa o se acumula, con 4 horas seguidas como máximo. La misma actividad no cuenta dos veces y debe tener al menos una meta cumplida. La regla se cambia en el Panel del maestro de `pc-estudio`.
-- En la cuenta del maestro, el mismo programa muestra la vista del maestro.
+- Si una actividad no aparece, la agenda dice si Brave está conectado y cuál fue la última página del aula que vio. «Anotar la que tengo abierta en Brave» la agrega a mano.
+- En la cuenta del maestro, el mismo programa muestra el seguimiento del alumno: avance, actividades y tope de gasto. El bloqueo de páginas y la regla del tiempo libre están en otro programa, el Panel del maestro, y hay un botón para abrirlo.
 
 ## Datos para el script pc-estudio
 
