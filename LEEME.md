@@ -32,11 +32,12 @@ sudo pc-estudio --verificar           # comprueba los bloqueos
 - **Internet abierto sin distracciones** (el modo normal): se puede investigar en cualquier página, con Google. Se bloquean redes, chats, juegos, apuestas y video. De YouTube, solo los videos de la tarea.
 - **Solo sitios aprobados:** se bloquea todo, menos `SITIOS` y lo que permitas en el panel.
 - **Sin bloqueo:** se abre todo, también YouTube. Sigue el filtro 1.1.1.3 de contenido para adultos.
+- **Tiempo libre:** por cada actividad terminada, 1 hora con todas las páginas abiertas. Eliges cuántas actividades y cuánto tiempo, o lo desactivas. La app del monito confirma las actividades y lleva el saldo, que se puede acumular; cada petición abre 4 horas como máximo. Se cierra solo al vencer.
 - **Permitir siempre / Bloquear además:** agrega o quita sitios. Vale el dominio completo con sus subdominios. De YouTube acepta enlaces de videos o listas, y los agrega a "Videos de la tarea".
 
 La lista de distracciones está en `DISTRACCIONES`, dentro de `pc-estudio.sh`. No incluye música (Spotify) ni toda página que pueda distraer.
 
-Lo mismo con comandos: `sudo pc-estudio --modo abierto` (o `aprobados`, `libre`), `--permitir`, `--quitar`, `--bloquear` y `--desbloquear`, seguidos de la dirección. `--sitios` muestra la lista. Lo elegido en el panel manda sobre `MODO_WEB` del `.conf` y no se pierde al volver a aplicar.
+Lo mismo con comandos: `sudo pc-estudio --modo abierto` (o `aprobados`, `libre`), `--premio "1 60"` (actividades y minutos), `--permitir`, `--quitar`, `--bloquear` y `--desbloquear`, seguidos de la dirección. `--sitios` muestra la lista. Lo elegido en el panel manda sobre `MODO_WEB` del `.conf` y no se pierde al volver a aplicar.
 
 ## Descansos y enlaces de la Prepa
 
