@@ -73,7 +73,7 @@
   // El encabezado de esta página puede ser el curso: la pestaña dice «curso: actividad», así que vale el que aparece más al final
   const llano = t => limpio(t).toLowerCase().replace(/\.$/, ''), pestana = llano(document.title);
   const nombres = [...document.querySelectorAll('h1,h2,h3,.breadcrumb li:last-child')].map(h => limpio(h.innerText)).filter(t => t && pestana.includes(llano(t))).sort((a, b) => (pestana.lastIndexOf(llano(b)) + llano(b).length) - (pestana.lastIndexOf(llano(a)) + llano(a).length) || b.length - a.length);
-  const titulo = (moodle && nombres[0]) || limpio(document.querySelector('h1')?.innerText) || document.title;
+  const titulo = (moodle && nombres[0]) || limpio(document.querySelector('h1')?.innerText) || document.title.replace(/\s*\|[^|]*$/, '').replace(/^[^:]{1,40}:\s*/, '') || document.title;
   // En un cuestionario, lo que sigue a las instrucciones son los intentos y la calificación del alumno
   let hecha = !!raiz.querySelector('.submissionstatussubmitted');
   if (cuestionario) {
@@ -81,6 +81,19 @@
     hecha = /(^|\n)\s*((estado|estatus|status|state)\s*:?\s*)?(terminado|finished)\b/i.test(corte < 0 ? '' : texto.slice(corte)) || !!raiz.querySelector('.quizattemptsummary .statedetails');
     if (corte >= 0) texto = texto.slice(0, corte);
     texto = 'Cuestionario que se contesta en el aula.\n' + texto.trim();
+  }
+  // Hay aulas que ponen las instrucciones fuera de la región principal
+  if (moodle && !discusion) {
+    const fuera = [...document.querySelectorAll('.activity-header,.activity-description,#intro')].filter(e => !raiz.contains(e) && !e.contains(raiz));
+    for (const e of fuera.filter(e => !fuera.some(o => o !== e && o.contains(e)))) { const t = (e.innerText || '').trim(); if (t && !texto.includes(t)) texto = t + '\n' + texto; }
+    if (!cuestionario && texto.trim().length < 60) {
+      const caja = document.querySelector('#page-content') || document.querySelector('#page') || document.body;
+      const quita = [...caja.querySelectorAll(AJENO + ',nav,header,footer,aside,[role=navigation],.usermenu')], eran = quita.map(e => [e, e.getAttribute('style')]);
+      quita.forEach(e => e.style.setProperty('display', 'none', 'important'));
+      const t = (caja.innerText || '').trim();
+      for (const [e, s] of eran) { e.setAttribute('style', s || ''); if (s === null) e.removeAttribute('style'); }
+      if (t.length > texto.trim().length) texto = t;
+    }
   }
   texto = [...plazos.filter(p => !texto.includes(p)), texto.replace(/\n{3,}/g, '\n\n').trim()].join('\n');
   return { url: location.href, moodle, titulo: titulo.slice(0, 160), texto: texto.slice(0, 60000), adjuntos: adjuntos.slice(0, 12), rubrica, hecha, medios: raiz.querySelectorAll('img[src*="pluginfile"],video,iframe').length };

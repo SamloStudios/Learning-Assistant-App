@@ -21,6 +21,17 @@ class H(http.server.BaseHTTPRequestHandler):
         h = self.headers.get("Host", "")
         if self.path.endswith(".pdf"):
             b, t = (A / "i.pdf").read_bytes(), "application/pdf"
+        elif "/cuelga" in self.path:  # nunca contesta
+            import time; time.sleep(600); return
+        elif "/assign/" in self.path and "id=90" in self.path:  # variantes: 901 marco bloqueado, 902 marco que cuelga, 903 imagen que cuelga
+            n = self.path.split("id=")[1][:3]
+            extra = {"901": '<iframe src="https://bloqueado.ejemplo.org/x"></iframe>', "902": '<iframe src="https://g01.prepaenlinea.sep.gob.mx/cuelga"></iframe>', "903": '<img src="https://g01.prepaenlinea.sep.gob.mx/cuelga">', "904": "", "905": ""}[n]
+            M = MOODLE
+            if n == "904":  # instrucciones fuera de la región principal
+                M = M.replace('<section id="region-main"><div role="main">', "").replace('<div class="submissionstatustable">', '<section id="region-main"><div role="main"><div class="submissionstatustable">')
+            if n == "905":  # página que no deja reconocer su plantilla
+                M = "<!doctype html><meta charset=utf-8><title>Submódulo 1 G1: Actividad rara | SEP</title><body><p>Hola</p></section>"
+            b, t = M.replace("</section>", extra + "</section>").replace("integradora 1.", "integradora " + n + ".").encode(), "text/html"
         elif self.path.startswith("/c1/mod/url"):  # Moodle manda los enlaces externos por una página suya
             self.send_response(303); self.send_header("Location", "https://revista.ejemplo.org/celula"); self.send_header("Content-Length", "0"); self.end_headers(); return
         elif "/quiz/attempt" in self.path:

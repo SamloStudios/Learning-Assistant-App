@@ -383,6 +383,8 @@ def atiende(p, uid, papel, nombre, manda, viva):
                 sitios(op="fin_descanso")
         avisa(uid, "ext", {"tipo": "revisa_pestanas"})
         return {}
+    if op == "ext":
+        return {"conectada": (uid, "ext") in oyentes}
     if op == "premio":
         with candado:
             g = premio(d)

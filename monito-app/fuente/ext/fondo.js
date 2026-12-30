@@ -40,8 +40,14 @@ const otra = id => {
 };
 
 // ---- Leer la tarea ----
+// Una tarea o un cuestionario del aula se reconoce por su dirección, aunque la página no se deje leer completa
+const esActividad = url => esPortal(url) && /\/mod\/(assign|quiz|workshop)\/view\.php$/.test(new URL(url).pathname) && /[?&]id=\d+/.test(url);
+const corre = (tab, target, ms) => Promise.race([
+  chrome.scripting.executeScript({ target: { tabId: tab.id, ...target }, files: ['lector.js'], injectImmediately: true }),
+  new Promise((_, no) => setTimeout(no, ms, new Error('tardó')))]);
 const lee = async tab => {
-  const partes = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['lector.js'] });
+  // Un marco que no termina de cargar detiene la lectura de todos: entonces se lee solo la página
+  const partes = await corre(tab, { allFrames: true }, 5000).catch(() => corre(tab, {}, 5000)).catch(e => { if (esActividad(tab.url)) return []; throw e; });
   // Los marcos de video solo aportan botones del reproductor
   const r = partes.map(p => p.result).filter((x, i) => x && (i === 0 || !/^https:\/\/([\w-]+\.)*(youtube|youtube-nocookie|vimeo|google|spotify)\.com\//.test(x.url)));
   const principal = r[0] || { titulo: tab.title, texto: '', adjuntos: [] };
@@ -49,13 +55,14 @@ const lee = async tab => {
   const texto = r.map(x => x.texto).filter((t, i, l) => t.length > 40 && l.indexOf(t) === i).join('\n\n').slice(0, 60000);
   const urls = new Set();
   const adjuntos = r.flatMap(x => x.adjuntos).filter(a => !urls.has(a.url) && urls.add(a.url)).slice(0, 12);
-  return { url: tab.url, moodle: !!principal.moodle, intento: !!principal.intento, hecha: !!principal.hecha, rubrica: principal.rubrica || '', medios: principal.medios || 0, titulo: principal.titulo || tab.title || '', texto, adjuntos };
+  return { url: tab.url, moodle: !!principal.moodle || esActividad(tab.url), intento: !!principal.intento, hecha: !!principal.hecha, rubrica: principal.rubrica || '', medios: principal.medios || 0, titulo: principal.titulo || (tab.title || '').replace(/\s*\|[^|]*$/, '').replace(/^[^:]{1,40}:\s*/, '') || 'Actividad del aula', texto, adjuntos };
 };
 const parece = p => {
+  if (/no est[aá] disponible actualmente|not currently available/i.test(p.texto) || p.hecha || p.intento) return false;
+  if (esActividad(p.url) && !/[?&]action=(edit|grad)/.test(p.url)) return true;
   if (p.moodle) {
     const u = new URL(p.url), [, tipo, hoja] = u.pathname.match(/\/mod\/(\w+)\/(\w+)\.php$/) || [];
     // El tablero, el curso y las calificaciones nombran muchas tareas, pero no son una
-    if (p.hecha || /no est[aá] disponible actualmente|not currently available/i.test(p.texto)) return false;
     if (!tipo || /^(edit|grad)/.test(u.searchParams.get('action') || '')) return false;
     if (/^(assign|workshop|quiz)$/.test(tipo)) return hoja === 'view' && (p.texto.length > 60 || p.adjuntos.length > 0);
     if (tipo === 'forum') return /^(view|discuss)$/.test(hoja) && p.texto.length > 150;
@@ -108,7 +115,8 @@ async function evento(e) {
     for (const [i, url] of urls.slice(0, 5).entries()) abre((await chrome.tabs.create({ active: i === 0 })).id, url);
   }
   if (e.tipo === 'revisa_pestanas') await revisa();
-  if (e.tipo === 'que_sitio') { ultimo = ''; avisaSitio(); }
+  // La app acaba de abrir: pudo perderse lo que se avisó antes
+  if (e.tipo === 'que_sitio') { ultimo = ''; avisaSitio(); await todas(); }
   if (e.tipo === 'vuelve') await vuelveATarea();
 }
 // La política no cierra lo que ya está abierto: al terminar el descanso lo cierra la extensión
@@ -125,12 +133,24 @@ async function revisa() {
 }
 
 // ---- Avisar cuando se abre una tarea del portal ----
-chrome.tabs.onUpdated.addListener((id, c, tab) => {
-  if (c.status !== 'complete' || !esPortal(tab.url)) return;
-  setTimeout(async () => {
-    try { const p = await lee(tab); if (p.hecha) aApp({ tipo: 'aula', url: p.url }); if (parece(p) && Date.now() - (ofrecidas.get(tab.url) || 0) > 3e5) { ofrecidas.set(tab.url, Date.now()); aApp({ tipo: 'parece_tarea', ...p }); } } catch { /* la pestaña se cerró */ }
-  }, 1200);
-});
+const mira = async id => {
+  let tab, p;
+  try { tab = await chrome.tabs.get(id); if (!esPortal(tab.url)) return; p = await lee(tab); } catch { return; /* la pestaña se cerró o cambió */ }
+  if (p.intento) return;
+  const si = parece(p);
+  if (p.hecha) aApp({ tipo: 'aula', url: p.url });
+  if (p.moodle) aApp({ tipo: 'leida', titulo: p.titulo, como: p.hecha ? 'entregada' : si ? 'anotada' : esActividad(p.url) ? 'cerrada' : 'otra' });
+  if (!si || Date.now() - (ofrecidas.get(tab.url) || 0) < 3e5) return;
+  const r = await aApp({ tipo: 'parece_tarea', ...p });
+  if (r.ok && r.llego) ofrecidas.set(tab.url, Date.now()); // si la app no estaba, se vuelve a avisar
+};
+const turnos = new Map();
+const pronto = (id, ms) => { clearTimeout(turnos.get(id)); turnos.set(id, setTimeout(() => { turnos.delete(id); mira(id); }, ms)); };
+const todas = async () => { for (const t of await chrome.tabs.query({})) if (esPortal(t.url)) { ofrecidas.delete(t.url); pronto(t.id, 300); } };
+chrome.tabs.onUpdated.addListener((id, c, tab) => { if (c.status === 'complete' && esPortal(tab.url)) pronto(id, 1200); });
+// Si una imagen o un marco se atora, la página nunca avisa que terminó: se lee cuando ya tiene su texto
+chrome.webNavigation.onDOMContentLoaded.addListener(d => { if (d.frameId === 0 && esPortal(d.url)) pronto(d.tabId, 4000); });
+chrome.tabs.onActivated.addListener(({ tabId }) => chrome.tabs.get(tabId).then(t => { if (esPortal(t.url) && !ofrecidas.has(t.url)) pronto(tabId, 1200); }).catch(() => {}));
 
 // ---- Sitio al frente: solo su nombre y el título; la app lo usa durante una meta y no lo guarda ----
 let ultimo = '', rSitio = 0;
@@ -184,6 +204,7 @@ chrome.runtime.onStartup.addListener(conecta);
 chrome.runtime.onInstalled.addListener(async () => {
   conecta();
   // Las páginas del portal que ya estaban abiertas aún no tienen el aviso de clics
+  todas();
   for (const t of await chrome.tabs.query({})) if (esPortal(t.url)) chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ['pagina.js'] }).catch(() => {});
 });
 conecta();

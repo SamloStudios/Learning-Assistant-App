@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Monito de estudio",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Lee la tarea abierta en Prepa en Línea y abre sus enlaces.",
   "minimum_chrome_version": "120",
   "permissions": ["nativeMessaging", "tabs", "scripting", "webNavigation", "storage", "alarms"],

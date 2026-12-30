@@ -19,6 +19,7 @@ const { chromium } = require('/opt/node22/lib/node_modules/playwright'), assert 
       if (op === 'terminada') { if (!hechas.has(d.act)) { hechas.add(d.act); pr.saldo += 60; } }
       if (op === 'libre') { if (!pr.saldo) throw { error: 'Todavía no' }; pr.hasta = Date.now() / 1000 + pr.saldo * 60; pr.saldo = 0; return { hasta: pr.hasta, premio: { ...pr } }; }
       if (op === 'fin_libre') { pr.saldo += Math.max(0, Math.round((pr.hasta - Date.now() / 1000) / 60)); pr.hasta = 0; }
+      if (op === 'ext') return { conectada: true };
       if (op === 'extraer') return { texto: 'Mi cuadro comparativo completo con dos posturas.' };
       return { premio: { ...pr } };
     };
