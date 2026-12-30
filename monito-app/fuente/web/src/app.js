@@ -335,7 +335,7 @@ const grupos=jefe=>{const o=S.agenda.filter(a=>a.estado!=='lista').sort((a,b)=>(
  return[g('En curso',o.filter(a=>a.estado==='curso')),g('Por empezar',o.filter(a=>a.estado==='nueva')),g('Terminadas',l.slice(0,30)),!o.length&&el('p',{},'No hay actividades pendientes. Abre una en el aula y se anota sola.')]};
 let dijo='';
 const verBrave=()=>{const u=brave.ult;
- return el('section',{},el('h3',{},'¿Falta una actividad?'),el('p',{className:brave.con===false||brave.vieja?'av':'nota'},brave.vieja?'Brave todavía usa mi versión anterior y puedo no ver tus actividades. Ciérralo por completo y vuelve a abrirlo.':brave.con===false?'Brave no está conectado con {yo}. Ábrelo; si ya está abierto, ciérralo y vuelve a abrirlo.':u?'La última página del aula que vi, a las '+new Date(u.t).toLocaleTimeString('es-MX',{hour:'numeric',minute:'2-digit'})+', fue «'+u.titulo+'». '+({anotada:'Quedó en tu bandeja.',entregada:'El aula la muestra como entregada.',cerrada:'El aula dice que no está disponible.'}[u.como]||'No es una tarea ni un cuestionario.'):'Todavía no he visto páginas del aula en Brave.'),
+ return el('section',{},el('h3',{},'¿Falta una actividad?'),el('p',{className:brave.con===false||brave.vieja?'av':'nota'},brave.vieja?'Brave todavía usa mi versión anterior y puedo no ver tus actividades. Cierra la sesión de la PC y vuelve a entrar.':brave.con===false?'Brave no está conectado con {yo}. Ábrelo; si ya está abierto, ciérralo y vuelve a abrirlo.':u?'La última página del aula que vi, a las '+new Date(u.t).toLocaleTimeString('es-MX',{hour:'numeric',minute:'2-digit'})+', fue «'+u.titulo+'». '+({anotada:'Quedó en tu bandeja.',entregada:'El aula la muestra como entregada.',cerrada:'El aula dice que no está disponible.'}[u.como]||'No es una tarea ni un cuestionario.'):'Todavía no he visto páginas del aula en Brave.'),
  brave.con&&brave.v&&el('p',{className:'nota'},'Extensión conectada, versión '+brave.v+'.'),el('div',{className:'fila'},bot('Anotar la que tengo abierta en Brave',async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='Leyendo la página…';let t;
   try{const p=await M.llama('lee_activa'),era=S.agenda.find(x=>x.id===actId(p.url))?.estado;
    if(!p.moodle)t='Esa página no es una actividad del aula: «'+(p.titulo||'').slice(0,70)+'». Abre la tarea o el cuestionario y vuelve a tocar el botón.';
@@ -353,8 +353,8 @@ const cargaDoc=async f=>{if(!f)return;di('Leyendo «'+f.name+'»…','revisa');t
 let alFrente=null,desvioK='',sitios={de:'',visto:new Map(),n:0,t:0},mirando=false;
 let enIntento=false;
 const llegaSitio=p=>{
- // Brave puede seguir con la extensión anterior hasta que se cierra por completo
- {const v=!!M.extension&&p.v!==M.extension;if(v&&!brave.vieja&&!ocupada())di('Brave todavía usa mi versión anterior y puedo no ver tus actividades. Ciérralo por completo y vuelve a abrirlo.','atento');brave.v=p.v||brave.v;if(v!==!!brave.vieja){brave.vieja=v;enAgenda()}}
+ // Brave puede seguir con la extensión anterior hasta el siguiente inicio de sesión
+ {const v=!!M.extension&&p.v!==M.extension;if(v&&!brave.vieja&&!ocupada())di('Brave todavía usa mi versión anterior y puedo no ver tus actividades. Cierra la sesión de la PC y vuelve a entrar.','atento');brave.v=p.v||brave.v;if(v!==!!brave.vieja){brave.vieja=v;enAgenda()}}
  // Al entrar a un intento solo da un consejo de estrategia; la página no se lee
  if(p.intento&&!enIntento&&S.fase==='trabajo'&&!S.pausa)di(QUIZ[1+Math.random()*(QUIZ.length-1)|0],'animo');enIntento=!!p.intento;
  if(desvio&&p.sitio!==desvio){desvio=null;espejo()}alFrente=p.sitio?{...p,t:Date.now()}:null};
