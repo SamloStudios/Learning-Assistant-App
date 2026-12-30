@@ -21,20 +21,28 @@ sudo pc-estudio --verificar           # comprueba los bloqueos
 ```
 
 - Después de aplicarlo queda instalado como `sudo pc-estudio`.
+- Después de actualizar, **reinicia**: Brave renueva sus extensiones cuando el alumno inicia sesión.
 - `--web` aplica solo los cambios de `SITIOS` y `VIDEOS`.
 - `--deshacer` devuelve la configuración original. No borra cuentas, archivos ni programas.
 
-## Permitir un sitio nuevo
+## Panel del maestro
 
-- **Con el botón:** el candado abierto de la barra, "Permitir sitio". Funciona en la sesión del alumno, pero pide la contraseña del administrador. Pega la dirección y listo; en unos 5 segundos funciona, sin reiniciar. Si Brave se estaba abriendo en ese momento, puede tardar hasta medio minuto.
-- **Con comandos:** `sudo pc-estudio --permitir https://ejemplo.org "Nombre"`, `--quitar ejemplo.org` y `--sitios` para ver la lista.
-- Se permite el dominio completo con sus subdominios. De YouTube solo acepta enlaces de videos o listas, y los agrega a "Videos de la tarea".
-- Lo agregado así se guarda aparte, en `/etc/pc-estudio/agregados`, y no se pierde al volver a aplicar el script.
+Ábrelo con el candado abierto de la barra del alumno o desde el menú de tu cuenta. Cualquiera puede verlo, pero guardar pide la contraseña del administrador. Los cambios se notan en unos segundos, sin reiniciar; las pestañas ya abiertas siguen abiertas.
+
+- **Internet abierto sin distracciones** (el modo normal): se puede investigar en cualquier página, con Google. Se bloquean redes, chats, juegos, apuestas y video. De YouTube, solo los videos de la tarea.
+- **Solo sitios aprobados:** se bloquea todo, menos `SITIOS` y lo que permitas en el panel.
+- **Sin bloqueo:** se abre todo, también YouTube. Sigue el filtro 1.1.1.3 de contenido para adultos.
+- **Permitir siempre / Bloquear además:** agrega o quita sitios. Vale el dominio completo con sus subdominios. De YouTube acepta enlaces de videos o listas, y los agrega a "Videos de la tarea".
+
+La lista de distracciones está en `DISTRACCIONES`, dentro de `pc-estudio.sh`. No incluye música (Spotify) ni toda página que pueda distraer.
+
+Lo mismo con comandos: `sudo pc-estudio --modo abierto` (o `aprobados`, `libre`), `--permitir`, `--quitar`, `--bloquear` y `--desbloquear`, seguidos de la dirección. `--sitios` muestra la lista. Lo elegido en el panel manda sobre `MODO_WEB` del `.conf` y no se pierde al volver a aplicar.
 
 ## Descansos y enlaces de la Prepa
 
 - La app del monito abre los sitios de `SITIOS_DESCANSO` (YouTube) solo durante un descanso, 15 minutos como máximo.
-- Un enlace tocado dentro del portal de la Prepa se abre por 2 horas; el tope es de 4. De YouTube se abre solo ese video.
+- Los videos de YouTube enlazados en la Prepa se abren en una página propia, solo con ese video.
+- En modo "Solo sitios aprobados", cualquier otro enlace tocado en la Prepa se abre por 2 horas, salvo redes, juegos y video.
 - Todo se cierra solo al vencer, al reiniciar o si la app se detiene. La cuenta del alumno no puede pedirlo por su cuenta.
 - La clave de la IA se pone con `sudo monito-clave`. Sin ella, el monito usa frases ya escritas.
 - Para no instalarlo, pon `MONITO="no"`.
@@ -42,7 +50,7 @@ sudo pc-estudio --verificar           # comprueba los bloqueos
 ## Sitios
 
 - **Comprobado en páginas oficiales:** los portales públicos de Prepa en Línea, que el correo institucional es Gmail, y las direcciones que piden Canva, Prezi, Office y Khan Academy.
-- **No es pública:** la dirección exacta del aula virtual. Por eso se permite todo `sep.gob.mx`. Si el aula abre en otra dirección, agrégala con el botón.
+- **El aula** está en `g01.prepaenlinea.sep.gob.mx`. Se permite todo `sep.gob.mx`, así que entran el aula y los portales.
 - **Supuesto:** las direcciones de apoyo de Google y de las cuentas personales de Microsoft.
 - Si un sitio carga a medias, casi siempre le falta una dirección: el filtro también se aplica a lo insertado dentro de cada página.
 
@@ -51,17 +59,18 @@ sudo pc-estudio --verificar           # comprueba los bloqueos
 - Las recomendaciones se limitan al mismo canal del video, también en los insertados en Khan Academy, Canva o la Prepa. Lo hace una extensión que el alumno no puede quitar.
 - Pega el enlace de un video o de una lista de reproducción en `VIDEOS` y ejecuta `--web`.
 - Para permitir un canal, haz una lista de reproducción con sus videos.
-- youtube.com sigue bloqueado, pero se ven los videos insertados en Khan Academy y Prepa en Línea. Canva, Prezi y Google Docs también pueden insertar videos; con `YOUTUBE_INSERTADO="no"` se cierra todo, incluidos los de Khan Academy.
+- youtube.com está bloqueado, salvo en los descansos o en el modo sin bloqueo, pero se ven los videos insertados en Khan Academy y Prepa en Línea. Canva, Prezi y Google Docs también pueden insertar videos; con `YOUTUBE_INSERTADO="no"` se cierra todo, incluidos los de Khan Academy.
 
 ## Qué deberías intentar como alumno
 
 - Entrar al aula, al correo, a Canva y a Office, y abrir un video de la tarea. **Es lo que no pude probar sin internet abierto.**
-- Abrir youtube.com o cualquier sitio fuera de la lista.
+- Abrir youtube.com, una red social o un juego.
 - Abrir una terminal con Ctrl+Alt+T o Alt+F2, o entrar en Ctrl+Alt+F3.
 - Descargar un AppImage y ejecutarlo, instalar algo o conectar una memoria USB.
 
 ## Límites que conviene saber
 
+- Con internet abierto, alguna distracción se colará. Bloquéala en el panel cuando la veas.
 - Frena distracciones, no a alguien muy decidido: un alumno que sepa programar todavía podría correr scripts, por ejemplo con macros de LibreOffice o Python.
 - OnlyOffice funciona sin internet, a propósito: trae un navegador interno que se saltaría el filtro. Sus botones de nube e IA no funcionarán.
 - El filtro de Brave también te afecta a ti, así que tu cuenta tiene Firefox aparte. El DNS 1.1.1.3 solo se impone al alumno.

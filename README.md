@@ -1,6 +1,6 @@
 # PC de estudio
 
-Convierte una PC con Debian 13 y Xfce en una PC para estudiar: cuenta del alumno con apps y sitios controlados, y un monito que acuerda metas, mide tiempos y anima.
+Convierte una PC con Debian 13 y Xfce en una PC para estudiar: cuenta del alumno con apps controladas, un panel para que el maestro elija qué páginas se bloquean, y un monito que acuerda metas, mide tiempos y anima.
 
 ![El monito flotando sobre la tarea](capturas/captura-monito-flotante.png)
 
@@ -24,6 +24,7 @@ Dentro de la carpeta `pc-estudio`:
 ```
 git pull --autostash
 sudo bash pc-estudio.sh --aplicar
+sudo reboot
 ```
 
 `--autostash` conserva lo que hayas cambiado en `pc-estudio.conf`. Si avisa de un conflicto en ese archivo, corrígelo antes de aplicar.
