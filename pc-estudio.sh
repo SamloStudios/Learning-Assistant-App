@@ -2,6 +2,7 @@
 # PC de estudio, paso 1: cuentas, control de apps e instalaciones, y filtro web.
 # Uso (como root): bash pc-estudio.sh --revisar | --aplicar | --web | --verificar | --deshacer
 #   Después de aplicarlo: sudo pc-estudio --sitios | --permitir DIRECCIÓN [NOMBRE] | --quitar DIRECCIÓN
+#     --modo abierto|aprobados|libre | --bloquear DIRECCIÓN | --desbloquear DIRECCIÓN
 set -euo pipefail
 umask 022
 export LC_ALL=C.UTF-8
@@ -17,6 +18,8 @@ COMPARTIDO=/usr/share/pc-estudio
 PUERTO=8765
 HERRAMIENTAS=/usr/local/lib/pc-estudio
 AGREGADOS=/etc/pc-estudio/agregados # sitios y videos añadidos con --permitir
+BLOQUEADOS=/etc/pc-estudio/bloqueados # sitios bloqueados con --bloquear
+MODO=/etc/pc-estudio/modo           # modo elegido en el panel; manda sobre MODO_WEB
 BASE=/etc/pc-estudio/politica-base.json
 SOCKET=/run/pc-estudio/sitios.sock
 U_MONITO=monito                     # usuario y servicio de la app
@@ -27,6 +30,9 @@ info()  { printf '   %s\n' "$*"; }
 aviso() { printf '   AVISO: %s\n' "$*" >&2; }
 fallo() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 en_grupo() { [[ " $(id -nG "$1" 2>/dev/null) " == *" $2 "* ]]; }
+
+# Si Debian se está actualizando solo, espera a que termine en vez de fallar
+apt-get() { command apt-get -o DPkg::Lock::Timeout=900 "$@"; }
 
 # ---------- Archivos: guarda el original una sola vez para poder deshacer ----------
 respaldar() {
@@ -55,6 +61,34 @@ id_video() {
 # Valores por si el .conf es de una versión anterior
 SITIOS_DESCANSO=(youtube.com youtu.be)
 MONITO=si
+MODO_WEB=abierto
+# Lo que se bloquea con internet abierto. En el panel se agregan otros o se permite alguno.
+DISTRACCIONES=(
+  # redes, chats y memes
+  facebook.com fb.com fb.watch messenger.com instagram.com threads.net threads.com tiktok.com
+  twitter.com x.com snapchat.com reddit.com redd.it pinterest.com pinterest.com.mx tumblr.com
+  discord.com discord.gg discordapp.com telegram.org t.me whatsapp.com wa.me bsky.app
+  mastodon.social vk.com ok.ru weibo.com bereal.com 9gag.com imgur.com ifunny.co memedroid.com
+  cuantocabron.com 4chan.org omegle.com ome.tv chatroulette.com tinder.com badoo.com bumble.com
+  # video y series
+  youtube.com youtu.be youtube-nocookie.com yewtu.be piped.video invidious.io inv.nadeko.net
+  netflix.com primevideo.com disneyplus.com starplus.com max.com hbomax.com hulu.com
+  paramountplus.com peacocktv.com crunchyroll.com vix.com viki.com tubitv.com pluto.tv mubi.com
+  clarovideo.com tv.apple.com twitch.tv kick.com trovo.live dailymotion.com bilibili.com
+  bilibili.tv rumble.com odysee.com animeflv.net jkanime.net tioanime.com webtoons.com mangadex.org
+  # juegos y apuestas
+  roblox.com minecraft.net steampowered.com steamcommunity.com epicgames.com fortnite.com ea.com
+  battle.net blizzard.com riotgames.com leagueoflegends.com playvalorant.com xbox.com
+  playstation.com nintendo.com chess.com lichess.org friv.com poki.com poki.com.mx crazygames.com
+  miniclip.com y8.com kizi.com juegos.com juegosdiarios.com minijuegos.com macrojuegos.com
+  1001juegos.com 1001games.com paisdelosjuegos.com.mx paisdelosjuegos.es coolmathgames.com
+  armorgames.com newgrounds.com kongregate.com addictinggames.com agame.com silvergames.com
+  gamepix.com itch.io gamejolt.com now.gg krunker.io slither.io agar.io diep.io shellshock.io
+  1v1.lol neal.fun elgoog.im doodles.google www.google.com/logos caliente.mx bet365.com codere.mx
+  # páginas para saltarse el bloqueo
+  croxyproxy.com croxyproxy.net blockaway.net proxysite.com proxyium.com kproxy.com hidester.com
+  hide.me translate.goog
+)
 MONITO_EXT=fgccpknfdfamnllggpifaifaaihcjlen
 cargar_conf() {
   [[ -r $CONF ]] || fallo "No encuentro $CONF"
@@ -82,6 +116,9 @@ cargar_conf() {
       esac
     done < "$AGREGADOS"
   fi
+  if [[ -s $BLOQUEADOS ]]; then mapfile -t -O "${#DISTRACCIONES[@]}" DISTRACCIONES < "$BLOQUEADOS"; fi
+  if [[ -s $MODO ]]; then MODO_WEB=$(<"$MODO"); fi
+  [[ $MODO_WEB =~ ^(abierto|aprobados|libre)$ ]] || fallo "MODO_WEB debe ser abierto, aprobados o libre"
   local a s
   for a in "${ALUMNOS[@]}"; do
     [[ $a =~ ^[a-z][a-z0-9-]{0,30}$ ]] || fallo "Nombre de alumno no válido: '$a'"
@@ -229,7 +266,8 @@ paquetes() {
     thunar gvfs dbus-x11 polkitd lxpolkit udisks2 network-manager network-manager-applet
     pipewire-audio pavucontrol xdg-utils xdg-user-dirs desktop-base
     fonts-noto-core fonts-noto-color-emoji elementary-xfce-icon-theme
-    unattended-upgrades apparmor nftables python3 openssl zenity pkexec
+    unattended-upgrades apparmor nftables python3 openssl pkexec
+    python3-gi gir1.2-gtk-3.0
   )
   if [[ $NAVEGADOR == chromium ]]; then lista+=(chromium-sandbox chromium-l10n); fi
   local a
@@ -543,6 +581,7 @@ X
 if id -nG | tr ' ' '\n' | grep -qx $G_ALUMNOS; then
     XDG_CONFIG_DIRS=$XDG:/etc/xdg
     export XDG_CONFIG_DIRS
+    /usr/bin/python3 -I $HERRAMIENTAS/extensiones.py || true
 fi
 X
   # Brave no muestra su bienvenida (bloqueada) la primera vez, sino la página de inicio
@@ -601,9 +640,10 @@ extension() {
 {
   "manifest_version": 3,
   "name": "PC de estudio",
-  "version": "1.0",
-  "description": "Limita las recomendaciones de los videos insertados a su mismo canal.",
+  "version": "1.1",
+  "description": "Limita las recomendaciones de los videos y abre los enlaces de la Prepa a YouTube sin salir a YouTube.",
   "permissions": ["declarativeNetRequestWithHostAccess"],
+  "content_scripts": [{"matches": ["https://*.sep.gob.mx/*"], "js": ["enlaces.js"], "run_at": "document_start", "all_frames": true}],
   "host_permissions": ["<all_urls>"],
   "declarative_net_request": {"rule_resources": [{"id": "youtube", "enabled": true, "path": "youtube.json"}]}
 }
@@ -614,6 +654,26 @@ X
   "action": {"type": "redirect", "redirect": {"transform": {"queryTransform": {"addOrReplaceParams": [{"key": "rel", "value": "0"}]}}}},
   "condition": {"urlFilter": "/embed/", "requestDomains": ["youtube.com", "youtube-nocookie.com"], "resourceTypes": ["sub_frame"]}
 }]
+X
+  # Los videos enlazados en la Prepa se abren insertados en una página propia: al instante, sin
+  # cambiar los permisos y sin el resto de YouTube
+  escribir "$d/enlaces.js" <<X
+const video = url => {
+  let u;
+  try { u = new URL(url); } catch { return; }
+  const h = u.hostname.replace(/^(www|m)\\./, '');
+  if (h !== 'youtu.be' && h !== 'youtube.com') return;
+  const lista = u.searchParams.get('list'), n = /^\\/(?:shorts\\/|live\\/|embed\\/)?([\\w-]{11})\\/?\$/.exec(u.pathname);
+  const v = u.searchParams.get('v') || (n && n[1]);
+  if (/^[\\w-]{11}\$/.test(v || '')) return 'v=' + v;
+  if (/^[\\w-]{12,}\$/.test(lista || '')) return 'list=' + lista;
+};
+const cambia = e => {
+  const a = e.composedPath().find(n => n.tagName === 'A' && n.href);
+  const v = a && video(a.href);
+  if (v) a.href = 'http://127.0.0.1:$PUERTO/ver.html?' + v;
+};
+if ('$YOUTUBE_INSERTADO' === 'si') for (const t of ['mousedown', 'click', 'auxclick']) addEventListener(t, cambia, true);
 X
   [[ -s $clave ]] || (umask 077; openssl genrsa -out "$clave" 2048 2>/dev/null)
   mkdir -p "$COMPARTIDO/web/ext"
@@ -664,6 +724,8 @@ pagina() { # pagina ARCHIVO TÍTULO  (cuerpo por la entrada estándar)
   nav a{background:#fff;border:1px solid #cfd6cf;border-radius:10px;padding:20px;font-weight:600;text-decoration:none}
   nav a:hover,nav a:focus{border-color:#1c5a45;outline:2px solid #1c5a45} a{color:#1c5a45}
   nav a.v{background:#1c5a45;color:#fff}
+  form{display:flex;gap:10px;margin-top:22px} input{flex:1;font:inherit;padding:12px 16px;border:1px solid #8b9a90;border-radius:10px}
+  button{font:inherit;font-weight:600;padding:12px 22px;border:0;border-radius:10px;background:#1c5a45;color:#fff}
   iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000;margin-top:16px}
 </style>
 <main>
@@ -688,18 +750,49 @@ videos() {
 X
     enlaces+="    <a href=\"v$n.html\">$t</a>"$'\n'
   done
+  pagina "$COMPARTIDO/web/ver.html" "Video de la Prepa" <<'X'
+<h1>Video de la Prepa</h1><p id="p">Cierra esta pestaña para volver a tu tarea.</p>
+<script>
+  const q = new URLSearchParams(location.search), v = q.get('v') || '', l = q.get('list') || '';
+  const ruta = /^[\w-]{11}$/.test(v) ? v + '?rel=0' : /^[\w-]{12,}$/.test(l) ? 'videoseries?rel=0&list=' + l : '';
+  if (ruta) {
+    const f = document.createElement('iframe');
+    f.src = 'https://www.youtube-nocookie.com/embed/' + ruta;
+    f.allowFullscreen = true; f.allow = 'fullscreen; encrypted-media';
+    f.referrerPolicy = 'strict-origin-when-cross-origin';
+    f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+    document.querySelector('main').append(f);
+  } else document.getElementById('p').textContent = 'Ese enlace no es de un video.';
+</script>
+X
   pagina "$COMPARTIDO/web/index.html" "Videos de la tarea" <<X
-<h1>Videos de la tarea</h1><p><a href="http://127.0.0.1:$PUERTO/inicio.html">Volver a los sitios</a></p>
+<h1>Videos de la tarea</h1><p><a href="http://127.0.0.1:$PUERTO/inicio.html?2">Volver a los sitios</a></p>
   <nav>
 $enlaces  </nav>
 X
   # YouTube exige que la página venga de un servidor, así que uno local entrega estos archivos
+  escribir "$HERRAMIENTAS/paginas.py" 0755 <<'X'
+"""Entrega las páginas locales sin que el navegador se quede con una versión vieja."""
+import functools, http.server, sys
+
+
+class Paginas(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def log_message(self, *_):
+        pass
+
+
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), functools.partial(Paginas, directory=sys.argv[2])).serve_forever()
+X
   escribir /etc/systemd/system/pc-estudio-web.service <<X
 [Unit]
 Description=Páginas locales de la PC de estudio
 
 [Service]
-ExecStart=/usr/bin/python3 -I -m http.server $PUERTO --bind 127.0.0.1 --directory $COMPARTIDO/web
+ExecStart=/usr/bin/python3 -I $HERRAMIENTAS/paginas.py $PUERTO $COMPARTIDO/web
 DynamicUser=yes
 ProtectHome=yes
 ProtectSystem=strict
@@ -734,12 +827,12 @@ web() {
   "BraveStatsPingEnabled": false,
   "MetricsReportingEnabled": false'
   fi
-  local s sitio nombre permitidos=() enlaces="" inicio="http://127.0.0.1:$PUERTO/inicio.html"
-  if ((${#VIDEOS[@]})); then enlaces+="    <a class=\"v\" href=\"index.html\">Videos de la tarea</a>"$'\n'; fi
+  local s sitio nombre permitidos=() enlaces="" inicio="http://127.0.0.1:$PUERTO/inicio.html?2" # ?2: para no ver una copia guardada antes
+  if ((${#VIDEOS[@]})); then enlaces+="    <a class=\"v\" href=\"index.html?2\">Videos de la tarea</a>"$'\n'; fi
   for s in "${SITIOS[@]}"; do
     sitio=${s%%|*}
     permitidos+=("$sitio")
-    if [[ $sitio =~ ^(www\.|m\.)?(youtube\.com|youtu\.be)(/|$) ]]; then aviso "Permitir YouTube abre todo el sitio, no solo la tarea."; fi
+    if [[ $sitio =~ ^(www\.|m\.)?(youtube\.com|youtu\.be)(/|$) && $MODO_WEB != libre ]]; then aviso "Permitir YouTube abre todo el sitio, no solo la tarea."; fi
     if [[ $s == *"|"* ]]; then
       nombre=$(escapar_html "${s#*|}")
       enlaces+="    <a href=\"https://$sitio\">$nombre</a>"$'\n'
@@ -754,8 +847,20 @@ web() {
       sitio=$(id_video "${s%%|*}"); permitidos+=("www.youtube-nocookie.com/embed/${sitio%\?}")
     done
   fi
+  local bloqueo buscar=false nota busca=""
+  bloqueo=("javascript://*" "view-source:*" "chrome://flags" "chrome://dino" "chrome://welcome")
+  case $MODO_WEB in
+    aprobados) bloqueo=("*" "${bloqueo[@]}"); nota="Los demás sitios están bloqueados. Si necesitas otro, pídelo.";;
+    abierto) bloqueo+=("chrome://*" "file://*" "${DISTRACCIONES[@]}"); buscar=true
+      nota="Puedes investigar en internet. Redes, juegos y videos fuera de la tarea están bloqueados.";;
+    libre) bloqueo+=("chrome://*" "file://*"); buscar=true; nota="No hay páginas bloqueadas.";;
+  esac
+  if [[ $buscar == true ]]; then
+    busca='<form action="https://www.google.com/search"><input name="q" aria-label="Buscar en Google" placeholder="Buscar en Google" autofocus><button>Buscar</button></form>'
+  fi
   pagina "$COMPARTIDO/web/inicio.html" "Inicio" <<X
-<h1>Sitios para estudiar</h1><p>Los demás sitios están bloqueados. Si necesitas otro, pídelo.</p>
+<h1>Sitios para estudiar</h1><p>$nota</p>
+$busca
   <nav>
 $enlaces  </nav>
 X
@@ -764,7 +869,8 @@ X
   if [[ -s /opt/monito/monito.crx ]]; then ext+=", \"$MONITO_EXT;file:///opt/monito/extension.xml\""; fi
   escribir "$BASE" <<X
 {
-  "URLBlocklist": ["*", "javascript://*", "view-source:*", "chrome://flags", "chrome://dino", "chrome://welcome"],
+  "URLBlocklist": [$(json_lista "${bloqueo[@]}")
+  ],
   "URLAllowlist": [$(json_lista "${permitidos[@]}")
   ],
   "HomepageLocation": "$inicio",
@@ -791,7 +897,10 @@ X
   "DownloadRestrictions": 1,
   "AlwaysOpenPdfExternally": true,
   "SearchSuggestEnabled": false,
-  "DefaultSearchProviderEnabled": false,
+  "DefaultSearchProviderEnabled": $buscar,
+  "DefaultSearchProviderName": "Google",
+  "DefaultSearchProviderSearchURL": "https://www.google.com/search?q={searchTerms}",
+  "ForceGoogleSafeSearch": true,
   "AllowDinosaurEasterEgg": false,
   "TranslateEnabled": false,
   "BookmarkBarEnabled": false,
@@ -802,8 +911,15 @@ X
 X
   printf '%s\n' "${SITIOS_DESCANSO[@]}" | python3 -I -c 'import json, sys; print(json.dumps(sys.stdin.read().split()))' |
     escribir /etc/pc-estudio/descanso.json
+  escribir /etc/pc-estudio/web.json <<X
+{"modo": "$MODO_WEB", "distracciones": [$(json_lista "${DISTRACCIONES[@]}")]}
+X
   servicio_sitios
-  info "${#SITIOS[@]} sitios permitidos; el resto bloqueado"
+  case $MODO_WEB in
+    aprobados) info "Modo: solo ${#SITIOS[@]} sitios aprobados";;
+    abierto) info "Modo: internet abierto, con ${#DISTRACCIONES[@]} sitios de distracción bloqueados";;
+    libre) info "Modo: sin bloqueo de páginas";;
+  esac
 }
 
 # Instala la app del monito si su carpeta "monito-app" está junto a este script
@@ -835,6 +951,7 @@ import grp, json, os, pwd, re, selectors, signal, socket, struct, subprocess, sy
 from urllib.parse import parse_qsl, urlsplit
 
 POLITICA, BASE, DESCANSO, SOCKET, USUARIO, SERVICIO = sys.argv[1:7]
+WEB = os.path.join(os.path.dirname(BASE), "web.json")
 MAX_DESCANSO, MAX_ENLACE, MAX_ENLACES = 15, 240, 40
 YOUTUBE = re.compile(r"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$")
 
@@ -865,6 +982,10 @@ def partes(url):
 def coincide(filtro, url):
     """Misma regla que URLAllowlist, para los filtros que usa este programa."""
     host, puerto, ruta, consulta = partes(url)
+    if filtro == "*":
+        return True
+    if ":" in filtro.split("/")[0] and not re.search(r":\d+$", filtro.split("/")[0]):
+        return False  # filtros de otros esquemas, como chrome://*
     f = urlsplit("//" + filtro)
     if f.port and f.port != puerto:
         return False
@@ -877,6 +998,19 @@ def coincide(filtro, url):
         if not valores or any(v != valor for v in valores):
             return False
     return True
+
+
+def peso(filtro):
+    """En Brave gana el filtro más específico; si empatan, el que permite."""
+    f = urlsplit("//" + filtro)
+    return (len(f.hostname or "") if filtro != "*" else 0, len(f.path), len(parse_qsl(f.query)))
+
+
+def permitida(url, bloqueo, lista):
+    partes(url)
+    no = max((peso(f) for f in bloqueo if coincide(f, url)), default=None)
+    si = max((peso(f) for f in lista if coincide(f, url)), default=None)
+    return no is None or (si is not None and si >= no)
 
 
 def filtros_enlace(url):
@@ -975,8 +1109,9 @@ class Sitios:
         op = p.get("op") if isinstance(p, dict) else None
         if op == "permitido":
             url = p.get("url")
-            partes(url)
-            return {"ok": True, "permitido": any(coincide(f, url) for f in self.lista())}
+            return {"ok": True, "permitido": permitida(url, leer(BASE)["URLBlocklist"], self.lista())}
+        if op == "estado":
+            return {"ok": True, "modo": leer(WEB)["modo"]}
         if op == "fin_descanso":
             self.hasta_descanso = 0.0
             self.aplicar()
@@ -991,7 +1126,11 @@ class Sitios:
             self.hasta_descanso = time.monotonic() + dura
         else:
             dura = self.minutos(p, MAX_ENLACE)
-            nuevos = filtros_enlace(p.get("url"))
+            url = p.get("url")
+            nuevos = filtros_enlace(url)
+            # Un enlace de la tarea no abre redes ni juegos, salvo que el maestro los permita
+            if not nuevos[0].startswith("youtube.com/") and not permitida(url, leer(WEB)["distracciones"], self.lista()):
+                raise Rechazo("Ese sitio está bloqueado por distracción")
             if len(self.enlaces) + len(nuevos) > MAX_ENLACES:
                 raise Rechazo("Hay demasiados enlaces abiertos")
             for f in nuevos:
@@ -1098,7 +1237,7 @@ X
   fi
 }
 
-# Deja el programa instalado y el botón "Permitir sitio", que pide la contraseña del maestro
+# Deja el programa instalado y el panel del maestro, que pide su contraseña para guardar
 herramientas() {
   if [[ $AQUI != "$HERRAMIENTAS" ]]; then
     escribir "$HERRAMIENTAS/pc-estudio.sh" 0755 < "$AQUI/pc-estudio.sh"
@@ -1110,7 +1249,7 @@ exec /bin/bash $HERRAMIENTAS/pc-estudio.sh "\$@"
 X
   escribir "$HERRAMIENTAS/sitio-admin" 0755 <<X
 #!/bin/sh
-case "\$1" in --permitir|--quitar) exec /bin/bash $HERRAMIENTAS/pc-estudio.sh "\$@";; esac
+[ "\$1" = --guardar ] && exec /bin/bash $HERRAMIENTAS/pc-estudio.sh "\$@"
 exit 2
 X
   escribir /usr/share/polkit-1/actions/org.pcestudio.sitios.policy <<X
@@ -1118,47 +1257,272 @@ X
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration Library 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
   <action id="org.pcestudio.sitios">
-    <description>Cambiar los sitios permitidos</description>
-    <message>Escribe la contraseña del administrador para cambiar los sitios permitidos</message>
+    <description>Cambiar el bloqueo de páginas</description>
+    <message>Escribe la contraseña del administrador para cambiar el bloqueo de páginas</message>
     <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
     <annotate key="org.freedesktop.policykit.exec.path">$HERRAMIENTAS/sitio-admin</annotate>
   </action>
 </policyconfig>
 X
-  escribir "$HERRAMIENTAS/sitio" 0755 <<X
-#!/bin/bash
-# Ventana del botón "Permitir sitio". Corre sin privilegios; el cambio lo hace sitio-admin.
-T="Sitios permitidos"
-op=\$(zenity --list --title="\$T" --text="¿Qué quieres hacer?" --width=440 --height=300 --hide-header \\
-  --column=id --column=Acción --hide-column=1 permitir "Permitir un sitio o un video de YouTube" quitar "Quitar uno agregado antes") || exit 0
-if [[ \$op == permitir ]]; then
-  datos=\$(zenity --forms --title="\$T" --width=520 --separator=\$'\\n' --text="Pega la dirección. Se permite el sitio completo." \\
-    --add-entry="Dirección" --add-entry="Nombre del botón (opcional)") || exit 0
-  mapfile -t d <<<"\$datos"
-  [[ -n \${d[0]} ]] || exit 0
-  orden=(--permitir "\${d[0]}" "\${d[1]:-}")
-else
-  mapfile -t lista < <(sed -E 's/^(sitio|video) //; s/[|].*//' "$AGREGADOS" 2>/dev/null)
-  ((\${#lista[@]})) || { zenity --info --title="\$T" --text="Todavía no has agregado ninguno."; exit 0; }
-  uno=\$(zenity --list --title="\$T" --width=520 --height=360 --column="Agregados" "\${lista[@]}") || exit 0
-  orden=(--quitar "\$uno")
-fi
-salida=\$(pkexec $HERRAMIENTAS/sitio-admin "\${orden[@]}" 2>&1); rc=\$?
-case \$rc in
-  0) zenity --info --no-markup --title="\$T" --width=420 --text="\$(tail -n 1 <<<"\$salida" | sed 's/^ *//')";;
-  126) ;;
-  127) zenity --error --title="\$T" --text="La contraseña no es correcta.";;
-  *) zenity --error --no-markup --title="\$T" --width=420 --text="\$(grep -m1 ERROR <<<"\$salida" || echo "No se pudo guardar.")";;
-esac
+  escribir "$HERRAMIENTAS/panel.py" 0755 <<'X'
+"""Panel del maestro. Corre sin privilegios: junta los cambios y sitio-admin los guarda con contraseña."""
+import json
+import subprocess
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+
+DATOS = "/etc/pc-estudio/"
+ADMIN = "/usr/local/lib/pc-estudio/sitio-admin"
+MODOS = [
+    ("abierto", "Internet abierto sin distracciones",
+     "Se puede investigar en cualquier página. Se bloquean redes, juegos y video. De YouTube, solo los videos de la tarea."),
+    ("aprobados", "Solo sitios aprobados", "Se bloquea todo, menos los sitios de tu lista."),
+    ("libre", "Sin bloqueo", "Se abre cualquier página, también YouTube. Sigue el filtro de contenido para adultos."),
+]
+CSS = b"""
+window { background: #f4f1ea; color: #23302b; }
+.titulo { font-size: 20px; font-weight: bold; }
+.seccion { font-weight: bold; }
+.nota { color: #55635c; font-size: 13px; }
+.opcion { background: #ffffff; border: 1px solid #cfd6cf; border-radius: 8px; padding: 10px 14px; }
+.lista { background: #ffffff; border: 1px solid #cfd6cf; }
+list row { padding: 2px 4px 2px 10px; }
+.error { color: #a02818; }
+button.guardar { background: #1c5a45; color: #ffffff; border-color: #1c5a45; }
+button.guardar:disabled { background: #a9b8b0; border-color: #a9b8b0; }
+"""
+
+
+def lineas(nombre):
+    try:
+        with open(DATOS + nombre, encoding="utf-8") as f:
+            return [x for x in f.read().splitlines() if x]
+    except OSError:
+        return []
+
+
+def modo_actual():
+    try:
+        with open(DATOS + "web.json", encoding="utf-8") as f:
+            return json.load(f)["modo"]
+    except (OSError, ValueError, KeyError):
+        return "abierto"
+
+
+def texto(contenido, clase=None):
+    t = Gtk.Label(label=contenido, xalign=0, wrap=True, max_width_chars=60)
+    if clase:
+        t.get_style_context().add_class(clase)
+    return t
+
+
+class Lista(Gtk.Box):
+    """Una lista con su campo para agregar. Recuerda qué cambió hasta que se guarda."""
+
+    def __init__(self, titulo, nota, pone, saca, cambio):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.pone, self.saca, self.cambio = pone, saca, cambio
+        self.originales, self.nuevos, self.quitados = [], [], []
+        self.add(texto(titulo, "seccion"))
+        self.add(texto(nota, "nota"))
+        fila = Gtk.Box(spacing=6)
+        self.campo = Gtk.Entry(placeholder_text="ejemplo.org", hexpand=True)
+        self.campo.get_accessible().set_name(titulo)
+        self.campo.connect("activate", self.agrega)
+        self.campo.connect("changed", lambda *_: self.cambio())
+        boton = Gtk.Button(label="Agregar")
+        boton.connect("clicked", self.agrega)
+        fila.add(self.campo)
+        fila.add(boton)
+        self.add(fila)
+        self.filas = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        vacia = texto("Todavía no hay ninguno.", "nota")
+        vacia.set_property("margin", 10)
+        vacia.show()
+        self.filas.set_placeholder(vacia)
+        marco = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=110, vexpand=True)
+        marco.get_style_context().add_class("lista")
+        marco.add(self.filas)
+        self.pack_start(marco, True, True, 0)
+
+    def carga(self, originales):
+        self.originales, self.nuevos, self.quitados = originales, [], []
+        self.campo.set_text("")
+        self.pinta()
+
+    def pinta(self):
+        for f in self.filas.get_children():
+            self.filas.remove(f)
+        for d, nombre in [x for x in self.originales if x[0] not in self.quitados] + [(x, "sin guardar") for x in self.nuevos]:
+            fila = Gtk.Box(spacing=6)
+            fila.pack_start(texto(d if nombre in ("", d) else f"{d}  ({nombre})"), True, True, 0)
+            quita = Gtk.Button(label="Quitar", relief=Gtk.ReliefStyle.NONE)
+            quita.get_accessible().set_name(f"Quitar {d}")
+            quita.connect("clicked", self.borra, d)
+            fila.add(quita)
+            self.filas.add(fila)
+        self.filas.show_all()
+        self.cambio()
+
+    def agrega(self, *_):
+        d = self.campo.get_text().strip()
+        if d and d not in self.nuevos:
+            if d in self.quitados:
+                self.quitados.remove(d)
+            elif d not in [x[0] for x in self.originales]:
+                self.nuevos.append(d)
+        self.campo.set_text("")
+        self.pinta()
+
+    def borra(self, _, d):
+        self.nuevos.remove(d) if d in self.nuevos else self.quitados.append(d)
+        self.pinta()
+
+    def cambios(self):
+        return [y for x in self.quitados for y in (self.saca, x)], [y for x in self.nuevos for y in (self.pone, x)]
+
+
+class Panel(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Panel del maestro", default_width=760, default_height=620, icon_name="changes-allow")
+        self.connect("destroy", Gtk.main_quit)
+        caja = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=20)
+        self.add(caja)
+        caja.add(texto("Bloqueo de páginas", "titulo"))
+        self.radios, grupo = {}, None
+        for clave, nombre, nota in MODOS:
+            r = Gtk.RadioButton(group=grupo)
+            grupo = grupo or r
+            dentro = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_start=6)
+            dentro.add(texto(nombre, "seccion"))
+            dentro.add(texto(nota, "nota"))
+            r.add(dentro)
+            r.get_style_context().add_class("opcion")
+            r.get_accessible().set_name(nombre)
+            r.connect("toggled", self.revisa)
+            self.radios[clave] = r
+            caja.add(r)
+        dos = Gtk.Box(spacing=18, homogeneous=True)
+        self.permitidos = Lista("Permitir siempre", "También acepta el enlace de un video de YouTube.", "permitir", "quitar", self.revisa)
+        self.bloqueados = Lista("Bloquear además", "Se suman a las redes, juegos y video.", "bloquear", "desbloquear", self.revisa)
+        dos.add(self.permitidos)
+        dos.add(self.bloqueados)
+        caja.pack_start(dos, True, True, 0)
+        pie = Gtk.Box(spacing=12)
+        self.aviso = texto("")
+        self.guardar = Gtk.Button(label="Guardar")
+        self.guardar.get_style_context().add_class("guardar")
+        self.guardar.connect("clicked", self.guarda)
+        pie.pack_start(self.aviso, True, True, 0)
+        pie.pack_end(self.guardar, False, False, 0)
+        caja.add(pie)
+        self.carga()
+
+    def carga(self):
+        self.modo = modo_actual()
+        self.radios[self.modo].set_active(True)
+        self.permitidos.carga([tuple((x.split(" ", 1)[1] + "|").split("|")[:2]) for x in lineas("agregados")])
+        self.bloqueados.carga([(x, "") for x in lineas("bloqueados")])
+
+    def elegido(self):
+        return next(k for k, r in self.radios.items() if r.get_active())
+
+    def cambios(self):
+        q1, n1 = self.permitidos.cambios()
+        q2, n2 = self.bloqueados.cambios()
+        modo = ["modo", self.elegido()] if self.elegido() != self.modo else []
+        return modo + q1 + q2 + n1 + n2  # primero se quita, para poder pasar un sitio de una lista a la otra
+
+    def revisa(self, *_):
+        if hasattr(self, "guardar"):
+            hay = bool(self.cambios() or self.permitidos.campo.get_text().strip() or self.bloqueados.campo.get_text().strip())
+            self.guardar.set_sensitive(hay)
+            self.di("Hay cambios sin guardar." if hay else "")
+
+    def di(self, mensaje, error=False):
+        self.aviso.set_text(mensaje)
+        c = self.aviso.get_style_context()
+        c.add_class("error") if error else c.remove_class("error")
+
+    def guarda(self, *_):
+        for x in (self.permitidos, self.bloqueados):  # por si escribió algo y no tocó "Agregar"
+            x.agrega()
+        cambios = self.cambios()
+        if not cambios:
+            return
+        self.get_child().set_sensitive(False)
+        self.di("Guardando…")
+
+        def corre():
+            r = subprocess.run(["pkexec", ADMIN, "--guardar", *cambios], capture_output=True, text=True)
+            GLib.idle_add(self.termina, r)
+
+        threading.Thread(target=corre, daemon=True).start()
+
+    def termina(self, r):
+        self.get_child().set_sensitive(True)
+        if r.returncode == 0:
+            self.carga()
+            self.di("Guardado. Los cambios se notan en unos segundos.")
+        elif r.returncode in (126, 127):
+            self.di("No se guardó: faltó la contraseña del administrador.", True)
+        else:
+            causa = [x[7:] for x in r.stderr.splitlines() if x.startswith("ERROR: ")]
+            self.di("No se guardó. " + (causa[0] if causa else "Inténtalo otra vez."), True)
+
+
+estilo = Gtk.CssProvider()
+estilo.load_from_data(CSS)
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), estilo, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+Panel().show_all()
+Gtk.main()
 X
+  rm -f "$HERRAMIENTAS/sitio" # de una versión anterior
   escribir "/usr/share/applications/$BOTON" <<X
 [Desktop Entry]
 Type=Application
-Name=Permitir sitio
-Comment=Pide la contraseña del administrador
-Exec=$HERRAMIENTAS/sitio
+Name=Panel del maestro
+Comment=Elige qué páginas se bloquean. Pide la contraseña del administrador
+Exec=/usr/bin/python3 -I $HERRAMIENTAS/panel.py
 Icon=changes-allow
 Categories=Utility;
+X
+  # Brave tarda horas en actualizar sus extensiones. Al iniciar sesión, antes de que se abra,
+  # se quita la copia vieja y Brave instala la nueva en cuanto arranca.
+  escribir "$HERRAMIENTAS/extensiones.py" 0755 <<'X'
+"""Quita del perfil del alumno las extensiones obligatorias que ya tienen una versión nueva."""
+import json, os, pathlib, re, shutil
+
+for navegador in ("BraveSoftware/Brave-Browser", "chromium"):
+    perfil = pathlib.Path.home() / ".config" / navegador / "Default"
+    try:
+        datos = json.loads((perfil / "Preferences").read_text(encoding="utf-8"))
+        instaladas = datos["extensions"]["settings"]
+    except (OSError, ValueError, KeyError):
+        continue
+    cambio = False
+    for xml in ("/usr/share/pc-estudio/web/ext/actualizar.xml", "/opt/monito/extension.xml"):
+        try:
+            texto = pathlib.Path(xml).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        ident = re.search(r"appid=['\"]([a-p]{32})['\"]", texto)
+        version = re.search(r"<updatecheck[^>]* version=['\"]([0-9.]+)['\"]", texto)
+        if not ident or not version or ident[1] not in instaladas:
+            continue
+        if instaladas[ident[1]].get("manifest", {}).get("version") != version[1]:
+            del instaladas[ident[1]]
+            shutil.rmtree(perfil / "Extensions" / ident[1], ignore_errors=True)
+            cambio = True
+    if cambio:
+        nuevo = perfil / "Preferences.nuevo"
+        nuevo.write_text(json.dumps(datos, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        os.chmod(nuevo, 0o600)
+        os.replace(nuevo, perfil / "Preferences")
 X
   # Xfce no abre por su cuenta la ventana que pide la contraseña
   escribir /etc/xdg/autostart/pc-estudio-polkit.desktop <<'X'
@@ -1179,36 +1543,83 @@ dominio() {
   echo "$d"
 }
 
-permitir() {
+# Las funciones anota_* solo cambian los archivos; "guardar" los aplica todos juntos
+es_youtube() { [[ $1 =~ (^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$ ]]; }
+es_amplio() { [[ $1 =~ ^(com|org|net|gob|edu|ac|co)\.[a-z]{2}$ ]]; }
+anota_permitir() {
   local direccion=$1 nombre=${2:-} d linea
   nombre=${nombre//[^[:alnum:] .,()áéíóúüñÁÉÍÓÚÜÑ-]/}; nombre=${nombre:0:60}
-  d=$(dominio "$direccion") || fallo "No es una dirección válida: escribe algo como ejemplo.org"
-  mkdir -p "$(dirname "$AGREGADOS")"; touch "$AGREGADOS"
-  if [[ $d =~ (^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$ ]]; then
+  d=$(dominio "$direccion") || fallo "'$direccion' no es una dirección válida: escribe algo como ejemplo.org"
+  if es_youtube "$d"; then
     id_video "$direccion" >/dev/null || fallo "De YouTube solo se permite el enlace de un video o de una lista."
     direccion=${direccion//[[:space:]|]/}
     ! grep -qF "video $direccion|" "$AGREGADOS" || fallo "Ese video ya estaba agregado."
-    linea="video $direccion|${nombre:-Video}"; d="El video"
+    linea="video $direccion|${nombre:-Video}"; HECHO="El video ya está permitido."
   else
-    [[ ! $d =~ ^(com|org|net|gob|edu|ac|co)\.[a-z]{2}$ ]] || fallo "$d es demasiado amplio."
+    ! es_amplio "$d" || fallo "$d es demasiado amplio."
     if grep -qE "^sitio ${d//./\\.}([|]|\$)" "$AGREGADOS"; then fallo "$d ya estaba agregado."; fi
-    linea="sitio $d|${nombre:-$d}"
+    if grep -qxF "$d" "$BLOQUEADOS"; then fallo "$d está entre los que bloqueaste. Quítalo de ahí primero."; fi
+    linea="sitio $d|${nombre:-$d}"; HECHO="$d ya está permitido."
   fi
   echo "$linea" >> "$AGREGADOS"
-  cargar_conf; web
-  info "$d ya está permitido. Espera unos segundos y recarga la página."
 }
-
-quitar() {
+anota_quitar() {
   local que=$1 d resto
-  [[ -s $AGREGADOS ]] || fallo "No hay sitios agregados."
   d=$(dominio "$que") || d=$que
   resto=$(QUE=$que DOM=$d awk '{x=$0; sub(/^(sitio|video) /,"",x); sub(/[|].*/,"",x)} x!=ENVIRON["QUE"] && x!=ENVIRON["DOM"]' "$AGREGADOS")
-  [[ $resto != "$(cat "$AGREGADOS")" ]] || fallo "$que no está entre los agregados. Los del archivo de configuración se quitan ahí."
+  [[ $resto != "$(<"$AGREGADOS")" ]] || fallo "$que no está entre los agregados. Los del archivo de configuración se quitan ahí."
   printf '%s' "${resto:+$resto$'\n'}" > "$AGREGADOS"
-  cargar_conf; web
-  info "Quitado: $que"
+  HECHO="Quitado: $que."
 }
+anota_bloquear() {
+  local d
+  d=$(dominio "$1") || fallo "'$1' no es una dirección válida: escribe algo como ejemplo.org"
+  ! es_amplio "$d" || fallo "$d es demasiado amplio."
+  [[ ! $d =~ (^|\.)sep\.gob\.mx$ ]] || fallo "$d es de la Prepa y no se puede bloquear."
+  if grep -qE "^sitio ${d//./\\.}([|]|\$)" "$AGREGADOS"; then fallo "$d está entre los que permitiste. Quítalo de ahí primero."; fi
+  [[ " ${DISTRACCIONES[*]} " != *" $d "* ]] || fallo "$d ya estaba bloqueado."
+  local s
+  for s in "${SITIOS[@]}"; do [[ ${s%%|*} != "$d" ]] || fallo "$d está en SITIOS, en el archivo de configuración. Quítalo de ahí primero."; done
+  echo "$d" >> "$BLOQUEADOS"; HECHO="$d ya está bloqueado."
+}
+anota_desbloquear() {
+  local d resto
+  d=$(dominio "$1") || d=$1
+  grep -qxF "$d" "$BLOQUEADOS" || fallo "$d no está entre los que bloqueaste. Para abrirlo, permítelo."
+  resto=$(grep -vxF "$d" "$BLOQUEADOS" || true)
+  printf '%s' "${resto:+$resto$'\n'}" > "$BLOQUEADOS"
+  HECHO="$d ya no está bloqueado."
+}
+anota_modo() {
+  [[ $1 =~ ^(abierto|aprobados|libre)$ ]] || fallo "El modo debe ser abierto, aprobados o libre"
+  echo "$1" > "$MODO"; HECHO="Modo cambiado."
+}
+
+# guardar OPERACIÓN VALOR [OPERACIÓN VALOR ...]. Si un cambio no es válido, no se guarda ninguno.
+guardar() {
+  local reales=("$AGREGADOS" "$BLOQUEADOS" "$MODO") tmp i=0 f n=0
+  mkdir -p "$(dirname "$AGREGADOS")"
+  tmp=$(mktemp -d)
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp'" EXIT
+  for f in "${reales[@]}"; do if [[ -f $f ]]; then cp "$f" "$tmp/${f##*/}"; else : > "$tmp/${f##*/}"; fi; done
+  AGREGADOS=$tmp/agregados BLOQUEADOS=$tmp/bloqueados MODO=$tmp/modo HECHO=""
+  while (($#)); do
+    case $1 in
+      permitir) if [[ $2 == *"|"* ]]; then anota_permitir "${2%%|*}" "${2#*|}"; else anota_permitir "$2"; fi;;
+      quitar|bloquear|desbloquear|modo) "anota_$1" "$2";;
+      *) fallo "Cambio desconocido: $1";;
+    esac
+    n=$((n+1)); shift 2
+  done
+  AGREGADOS=${reales[0]} BLOQUEADOS=${reales[1]} MODO=${reales[2]}
+  for f in "${reales[@]}"; do install -m 0644 "$tmp/${f##*/}" "$f.nuevo"; mv -f "$f.nuevo" "$f"; done
+  # Se vuelve a leer todo desde cero, sin arrastrar las listas ya cargadas
+  bash "$0" --recargar
+  if ((n > 1)); then HECHO="Cambios guardados."; fi
+  info "$HECHO Espera unos segundos y recarga la página."
+}
+
 
 grub() {
   [[ $PROTEGER_GRUB == si ]] || return 0
@@ -1279,7 +1690,7 @@ verificar() {
       rm -f "$f"
     done
   done
-  if [[ -s $POLITICA ]] && python3 -m json.tool "$POLITICA" >/dev/null 2>&1; then bien "filtro web instalado"; else error "filtro web"; fi
+  if [[ -s $POLITICA ]] && python3 -m json.tool "$POLITICA" >/dev/null 2>&1; then bien "filtro web instalado (modo: $MODO_WEB)"; else error "filtro web"; fi
   if [[ -d /run/systemd/system ]]; then
     if systemctl -q is-active pc-estudio-web.service; then bien "página de inicio y videos"; else error "no responde la página de inicio"; fi
     if systemctl -q is-active pc-estudio-sitios.service && [[ -S $SOCKET ]]; then bien "sitios por tiempo limitado"; else error "servicio de sitios"; fi
@@ -1347,6 +1758,7 @@ revisar() {
   paso "Esto se haría"
   info "Administrador: $MAESTRO"
   info "Alumnos: ${ALUMNOS[*]}"
+  info "Bloqueo de páginas: $MODO_WEB"
   info "Sitios permitidos:"; printf '     %s\n' "${SITIOS[@]%%|*}"
   info "Navegador: $NAVEGADOR | DNS: ${DNS_FILTRO:-sin filtro} | Videos: ${#VIDEOS[@]}"
   info "Apps en la barra:"; printf '     %s\n' "${APPS[@]%%|*}"
@@ -1358,20 +1770,24 @@ revisar() {
 accion=${1:-}
 case $accion in
   --revisar|--aplicar|--web|--verificar|--deshacer|--sitios) ;;
-  --permitir|--quitar) [[ -n ${2:-} ]] || fallo "Falta la dirección";;
-  *) sed -n '2,4p' "$0"; exit 2;;
+  --recargar) ;;
+  --permitir|--quitar|--bloquear|--desbloquear|--modo) [[ -n ${2:-} ]] || fallo "Falta la dirección o el modo";;
+  --guardar) (($# >= 3 && $# % 2 == 1)) || fallo "No hay cambios que guardar";;
+  *) sed -n '2,5p' "$0"; exit 2;;
 esac
 (( EUID == 0 )) || fallo "Ejecútalo como root, con sudo"
 if [[ $accion == --deshacer ]]; then deshacer; exit; fi
 cargar_conf
 comprobar_sistema
-if [[ $accion == --permitir || $accion == --quitar ]] && [[ ! -d $ESTADO ]]; then fallo "Primero ejecuta --aplicar"; fi
+if [[ $accion =~ ^--(permitir|quitar|bloquear|desbloquear|modo|guardar)$ && ! -d $ESTADO ]]; then fallo "Primero ejecuta --aplicar"; fi
 case $accion in
   --revisar) revisar;;
   --verificar) verificar;;
   --sitios) printf '%s\n' "${SITIOS[@]%%|*}" "${VIDEOS[@]%%|*}";;
-  --permitir) permitir "$2" "${3:-}";;
-  --quitar) quitar "$2";;
+  --permitir) guardar permitir "$2${3:+|$3}";;
+  --quitar|--bloquear|--desbloquear|--modo) guardar "${accion#--}" "$2";;
+  --guardar) guardar "${@:2}";;
+  --recargar) web;;
   --web) install -d -m 0700 "$ESTADO"; web; herramientas; info "Los cambios se aplican solos en unos segundos.";;
   --aplicar)
     install -d -m 0700 "$ESTADO"

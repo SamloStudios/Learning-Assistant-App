@@ -21,6 +21,8 @@ Para quitarlo: `sudo bash instalar.sh --quitar`. Con `--todo` también borra los
 - Se abre solo al entrar a la cuenta del alumno y flota sobre las ventanas. Se arrastra, se oculta en una pestaña del borde y con un clic abre la app.
 - «Mostrar mi progreso» captura solo la ventana que está al frente, la envía a la IA y actualiza el avance.
 - Lee la tarea de la página abierta en Brave y sus documentos PDF, DOCX u ODT.
+- En el aula de Prepa en Línea (Moodle) reconoce tareas, foros y documentos. No lee el nombre del alumno, sus calificaciones, sus entregas ni los mensajes de otros.
+- Durante una meta, si el alumno pasa un minuto en un sitio que distrae, le recuerda la meta. Avisa cada 4 minutos como mucho y 4 veces por meta, y el alumno puede contestar «Sí me sirve». Para decidirlo, la IA recibe el nombre del sitio, el título de la página, la tarea y la meta. Los sitios no se guardan en la PC ni se muestran al maestro. Sin clave de la IA no hay recordatorio.
 - YouTube se abre en un descanso solo después de 8 minutos de trabajo y de mostrar una meta. Al terminar se cierra.
 - Los enlaces que el alumno toca dentro de `sep.gob.mx` se abren por 2 horas.
 - En la cuenta del maestro, el mismo programa muestra la vista del maestro.
