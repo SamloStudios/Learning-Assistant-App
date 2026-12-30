@@ -42,7 +42,20 @@ const { chromium } = require('/opt/node22/lib/node_modules/playwright'), assert 
   await p.evaluate(x => MONI.ofrece(x), Q); await p.evaluate(() => MONI.acepta()); await p.waitForTimeout(200); await guardar(); s = await S(); assert(s.act.includes('quiz')); assert.equal(s.hechas.length, 0); ok('cambiar de actividad empieza la otra');
   await p.locator('#bAgenda').click(); await p.waitForTimeout(150); await foto('agenda'); assert((await p.textContent('#dm')).includes('1 de 2 metas'));
   await B('Retomar').click(); s = await S(); assert(s.act.includes('assign')); assert.equal(s.hechas.length, 1); ok('retomar devuelve las metas cumplidas');
-  await meta(); await seguir(); await foto('todas'); await B('Revisar y terminar').click();
+  // A media meta: se anota otra actividad, se cambia y al volver sigue lo escrito
+  const Z = act(2700, 'assign', 'Actividad 10. Mi comunidad', 'domingo, 10 de enero de 2027, 23:59'), viva = 'Hacer el cuadro';
+  await p.locator('[name=meta]').first().check(); await B('Trato hecho').click(); await p.clock.runFor(3 * 6e4); assert.equal((await S()).fase, 'trabajo'); const en = (await S()).meta;
+  await p.evaluate(x => MONI.ofrece(x), Z); s = await S(); assert.equal(s.fase, 'trabajo'); assert(s.agenda.some(a => a.id.endsWith('id=2700'))); ok('anota otra actividad con una meta en curso, sin interrumpirla');
+  await B('Ya terminé, te enseño').click(); await p.fill('#avance', 'Texto a medias que no debe perderse');
+  await p.locator('#bAgenda').click(); await p.waitForTimeout(150); await foto('cambia'); await B('Empezar').click(); await p.waitForTimeout(200); await guardar(); s = await S(); assert(s.act.endsWith('id=2700')); assert.equal(s.fase, 'acuerdo'); assert(!s.bor.avance);
+  await p.locator('#bAgenda').click(); await p.waitForTimeout(150); await p.locator('.reg', { hasText: 'Actividad 9' }).getByRole('button', { name: 'Retomar' }).click(); s = await S();
+  assert(s.act.endsWith('id=2656')); assert.equal(s.fase, 'entrega'); assert.equal(s.meta, en); assert.equal(s.bor.avance, 'Texto a medias que no debe perderse'); assert.equal(s.hechas.length, 1); await foto('vuelve'); ok('cambiar a media meta y volver conserva la meta y lo escrito');
+  await B('Necesito 5 minutos más').click(); await p.clock.runFor(6e4); const q0 = await p.evaluate(() => estado.fin - Date.now()), racha = (await S()).racha;
+  await p.locator('#bAgenda').click(); await p.locator('.reg', { hasText: 'Actividad 10' }).getByRole('button', { name: 'Retomar' }).click(); assert((await S()).frase.includes('Dejé en pausa')); await p.clock.fastForward(20 * 6e4);
+  await p.locator('#bAgenda').click(); await p.waitForTimeout(150); await foto('cambia'); assert((await p.textContent('#dm')).includes('en pausa: «')); await p.locator('.reg', { hasText: 'Actividad 9' }).getByRole('button', { name: 'Retomar' }).click();
+  s = await S(); const q1 = await p.evaluate(() => estado.fin - Date.now()); assert.equal(s.fase, 'trabajo'); assert(Math.abs(q1 - q0) < 5000, q0 + ' ' + q1); assert.equal(s.racha, racha); assert.equal(s.log.length, 1); ok('el tiempo queda en pausa y no rompe la racha');
+  await B('Ya terminé, te enseño').click(); await p.check('#est-si'); await p.fill('#avance', 'Anoté dos ideas del artículo'); await B('Mostrar avance').click(); await p.waitForTimeout(150); await seguir();
+  await foto('todas'); await B('Revisar y terminar').click();
   await p.setInputFiles('#rdoc', { name: 'cuadro.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('x') }); await p.waitForTimeout(150); await foto('revision');
   await B('Pedir la revisión').click(); await p.waitForTimeout(200); await foto('falta'); assert((await p.evaluate(() => ultimo)).includes('Consolida 3 puntos'));
   s = await S(); assert(s.tarea.metas.includes('Escribir la conclusión')); assert.equal(s.agenda.find(a => a.id === s.act).estado, 'curso'); ok('si falta algo, se vuelve meta y no se cierra');
