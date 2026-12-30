@@ -25,6 +25,10 @@ Para quitarlo: `sudo bash instalar.sh --quitar`. Con `--todo` también borra los
 - Durante una meta, si el alumno pasa un minuto en un sitio que distrae, le recuerda la meta. Avisa cada 4 minutos como mucho y 4 veces por meta, y el alumno puede contestar «Sí me sirve». Para decidirlo, la IA recibe el nombre del sitio, el título de la página, la tarea y la meta. Los sitios no se guardan en la PC ni se muestran al maestro. Sin clave de la IA no hay recordatorio.
 - YouTube se abre en un descanso solo después de 8 minutos de trabajo y de mostrar una meta. Al terminar se cierra.
 - Los enlaces que el alumno toca dentro de `sep.gob.mx` se abren por 2 horas.
+- Agenda: cada tarea o cuestionario del aula que se abre queda anotado con su dirección, su fecha de cierre y las metas cumplidas. Desde ahí se retoma donde se quedó o se abre en el aula.
+- En los cuestionarios solo lee la página de inicio. No lee, captura ni contesta las preguntas de un intento.
+- Para cerrar una tarea, el monito compara el trabajo completo (documento o capturas) con las instrucciones y la rúbrica. Si falta algo, lo convierte en metas. Un cuestionario se cierra cuando el aula muestra el intento terminado. Sin clave de la IA no se pueden cerrar tareas.
+- Tiempo libre: cada actividad terminada da 1 hora, que se usa o se acumula, con 4 horas seguidas como máximo. La misma actividad no cuenta dos veces y debe tener al menos una meta cumplida. La regla se cambia en el Panel del maestro de `pc-estudio`.
 - En la cuenta del maestro, el mismo programa muestra la vista del maestro.
 
 ## Datos para el script pc-estudio

@@ -2,7 +2,7 @@
 # PC de estudio, paso 1: cuentas, control de apps e instalaciones, y filtro web.
 # Uso (como root): bash pc-estudio.sh --revisar | --aplicar | --web | --verificar | --deshacer
 #   Después de aplicarlo: sudo pc-estudio --sitios | --permitir DIRECCIÓN [NOMBRE] | --quitar DIRECCIÓN
-#     --modo abierto|aprobados|libre | --bloquear DIRECCIÓN | --desbloquear DIRECCIÓN
+#     --modo abierto|aprobados|libre | --premio "ACTIVIDADES MINUTOS" | --bloquear DIRECCIÓN | --desbloquear DIRECCIÓN
 set -euo pipefail
 umask 022
 export LC_ALL=C.UTF-8
@@ -20,6 +20,7 @@ HERRAMIENTAS=/usr/local/lib/pc-estudio
 AGREGADOS=/etc/pc-estudio/agregados # sitios y videos añadidos con --permitir
 BLOQUEADOS=/etc/pc-estudio/bloqueados # sitios bloqueados con --bloquear
 MODO=/etc/pc-estudio/modo           # modo elegido en el panel; manda sobre MODO_WEB
+PREMIO=/etc/pc-estudio/premio       # tiempo libre elegido en el panel; manda sobre TIEMPO_LIBRE
 BASE=/etc/pc-estudio/politica-base.json
 SOCKET=/run/pc-estudio/sitios.sock
 U_MONITO=monito                     # usuario y servicio de la app
@@ -62,6 +63,7 @@ id_video() {
 SITIOS_DESCANSO=(youtube.com youtu.be)
 MONITO=si
 MODO_WEB=abierto
+TIEMPO_LIBRE="1 60"
 # Lo que se bloquea con internet abierto. En el panel se agregan otros o se permite alguno.
 DISTRACCIONES=(
   # redes, chats y memes
@@ -89,6 +91,9 @@ DISTRACCIONES=(
   croxyproxy.com croxyproxy.net blockaway.net proxysite.com proxyium.com kproxy.com hidester.com
   hide.me translate.goog
 )
+premio_valido() {
+  [[ $1 =~ ^([0-9]{1,2})\ ([0-9]{2,3})$ ]] && ((10#${BASH_REMATCH[1]} <= 20 && 10#${BASH_REMATCH[2]} >= 10 && 10#${BASH_REMATCH[2]} <= 240))
+}
 MONITO_EXT=fgccpknfdfamnllggpifaifaaihcjlen
 cargar_conf() {
   [[ -r $CONF ]] || fallo "No encuentro $CONF"
@@ -118,6 +123,8 @@ cargar_conf() {
   fi
   if [[ -s $BLOQUEADOS ]]; then mapfile -t -O "${#DISTRACCIONES[@]}" DISTRACCIONES < "$BLOQUEADOS"; fi
   if [[ -s $MODO ]]; then MODO_WEB=$(<"$MODO"); fi
+  if [[ -s $PREMIO ]]; then TIEMPO_LIBRE=$(<"$PREMIO"); fi
+  premio_valido "$TIEMPO_LIBRE" || fallo "TIEMPO_LIBRE debe ser \"ACTIVIDADES MINUTOS\": de 0 a 20 actividades y de 10 a 240 minutos"
   [[ $MODO_WEB =~ ^(abierto|aprobados|libre)$ ]] || fallo "MODO_WEB debe ser abierto, aprobados o libre"
   local a s
   for a in "${ALUMNOS[@]}"; do
@@ -847,13 +854,14 @@ web() {
       sitio=$(id_video "${s%%|*}"); permitidos+=("www.youtube-nocookie.com/embed/${sitio%\?}")
     done
   fi
-  local bloqueo buscar=false nota busca=""
+  local bloqueo libre buscar=false nota busca=""
   bloqueo=("javascript://*" "view-source:*" "chrome://flags" "chrome://dino" "chrome://welcome")
+  libre=("${bloqueo[@]}" "chrome://*" "file://*") # lo que sigue cerrado aun sin bloqueo
   case $MODO_WEB in
     aprobados) bloqueo=("*" "${bloqueo[@]}"); nota="Los demás sitios están bloqueados. Si necesitas otro, pídelo.";;
     abierto) bloqueo+=("chrome://*" "file://*" "${DISTRACCIONES[@]}"); buscar=true
       nota="Puedes investigar en internet. Redes, juegos y videos fuera de la tarea están bloqueados.";;
-    libre) bloqueo+=("chrome://*" "file://*"); buscar=true; nota="No hay páginas bloqueadas.";;
+    libre) bloqueo=("${libre[@]}"); buscar=true; nota="No hay páginas bloqueadas.";;
   esac
   if [[ $buscar == true ]]; then
     busca='<form action="https://www.google.com/search"><input name="q" aria-label="Buscar en Google" placeholder="Buscar en Google" autofocus><button>Buscar</button></form>'
@@ -912,7 +920,9 @@ X
   printf '%s\n' "${SITIOS_DESCANSO[@]}" | python3 -I -c 'import json, sys; print(json.dumps(sys.stdin.read().split()))' |
     escribir /etc/pc-estudio/descanso.json
   escribir /etc/pc-estudio/web.json <<X
-{"modo": "$MODO_WEB", "distracciones": [$(json_lista "${DISTRACCIONES[@]}")]}
+{"modo": "$MODO_WEB", "tiempo_libre": {"actividades": $((10#${TIEMPO_LIBRE% *})), "minutos": $((10#${TIEMPO_LIBRE#* }))},
+  "bloqueo_libre": [$(json_lista "${libre[@]}")],
+  "distracciones": [$(json_lista "${DISTRACCIONES[@]}")]}
 X
   servicio_sitios
   case $MODO_WEB in
@@ -945,14 +955,15 @@ servicio_sitios() {
 """Abre sitios por tiempo limitado a pedido de la app del monito.
 
 Solo el usuario "monito" (y root) puede hablarle. Lo abierto vive en memoria: se cierra al
-vencer, al reiniciar o si el servicio de la app se detiene.
+vencer, al reiniciar o si el servicio de la app se detiene. Las actividades y el saldo
+de tiempo libre los lleva la app; el maestro fija cuánto vale cada premio.
 """
 import grp, json, os, pwd, re, selectors, signal, socket, struct, subprocess, sys, tempfile, time
 from urllib.parse import parse_qsl, urlsplit
 
 POLITICA, BASE, DESCANSO, SOCKET, USUARIO, SERVICIO = sys.argv[1:7]
 WEB = os.path.join(os.path.dirname(BASE), "web.json")
-MAX_DESCANSO, MAX_ENLACE, MAX_ENLACES = 15, 240, 40
+MAX_DESCANSO, MAX_LIBRE, MAX_ENLACE, MAX_ENLACES = 15, 240, 240, 40
 YOUTUBE = re.compile(r"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$")
 
 
@@ -1032,6 +1043,7 @@ def filtros_enlace(url):
 class Sitios:
     def __init__(self):
         self.hasta_descanso = 0.0
+        self.hasta_libre = 0.0
         self.enlaces = {}  # filtro -> cuándo vence
         self.escrito = None
         self.reavisos = []
@@ -1044,11 +1056,17 @@ class Sitios:
             extra += leer(DESCANSO)
         return extra
 
+    def bloqueo(self):
+        return leer(WEB)["bloqueo_libre"] if self.hasta_libre else leer(BASE)["URLBlocklist"]
+
     def lista(self):
         return leer(BASE)["URLAllowlist"] + self.temporales()
 
     def aplicar(self, reaviso=False):
         politica = leer(BASE)
+        politica["URLBlocklist"] = self.bloqueo()
+        if self.hasta_libre:
+            politica["DefaultSearchProviderEnabled"] = True
         # Si el cambio llega mientras Brave se está abriendo, Brave lo ignora hasta que haya
         # otro distinto. Una entrada inofensiva que cambia permite volver a avisarle.
         politica["URLAllowlist"] = list(dict.fromkeys(self.lista())) + [f"aviso-{self.vuelta}.invalid"]
@@ -1081,18 +1099,20 @@ class Sitios:
             self.reavisos.pop(0)
             self.vuelta = (self.vuelta + 1) % 1000
             self.aplicar(reaviso=True)
-        if not self.hasta_descanso and not self.enlaces:
+        if not self.hasta_descanso and not self.hasta_libre and not self.enlaces:
             return
         ahora = time.monotonic()
         if self.app_activa() != self.arranque:
-            self.hasta_descanso, self.enlaces = 0.0, {}
+            self.hasta_descanso, self.hasta_libre, self.enlaces = 0.0, 0.0, {}
+        if self.hasta_libre and (self.hasta_libre <= ahora or not leer(WEB)["tiempo_libre"]["actividades"]):
+            self.hasta_libre = 0.0  # venció, o el maestro lo desactivó
         if self.hasta_descanso and self.hasta_descanso <= ahora:
             self.hasta_descanso = 0.0
         self.enlaces = {f: t for f, t in self.enlaces.items() if t > ahora}
         self.aplicar()
 
     def proximo(self):
-        plazos = [t for t in (self.hasta_descanso, *self.enlaces.values()) if t]
+        plazos = [t for t in (self.hasta_descanso, self.hasta_libre, *self.enlaces.values()) if t]
         if plazos:
             plazos.append(time.monotonic() + 3)  # para notar si la app se detuvo
         plazos += self.reavisos[:1]
@@ -1109,14 +1129,20 @@ class Sitios:
         op = p.get("op") if isinstance(p, dict) else None
         if op == "permitido":
             url = p.get("url")
-            return {"ok": True, "permitido": permitida(url, leer(BASE)["URLBlocklist"], self.lista())}
+            return {"ok": True, "permitido": permitida(url, self.bloqueo(), self.lista())}
         if op == "estado":
-            return {"ok": True, "modo": leer(WEB)["modo"]}
+            web, falta = leer(WEB), self.hasta_libre - time.monotonic()
+            return {"ok": True, "modo": web["modo"], "tiempo_libre": web["tiempo_libre"],
+                    "hasta_libre": int(time.time() + falta) if self.hasta_libre else 0}
         if op == "fin_descanso":
             self.hasta_descanso = 0.0
             self.aplicar()
             return {"ok": True}
-        if op not in ("descanso", "enlace"):
+        if op == "fin_libre":
+            self.hasta_libre = 0.0
+            self.aplicar()
+            return {"ok": True}
+        if op not in ("descanso", "enlace", "libre"):
             raise Rechazo("Operación desconocida")
         self.arranque = self.app_activa()
         if not self.arranque:
@@ -1124,6 +1150,11 @@ class Sitios:
         if op == "descanso":
             dura = self.minutos(p, MAX_DESCANSO)
             self.hasta_descanso = time.monotonic() + dura
+        elif op == "libre":
+            if not leer(WEB)["tiempo_libre"]["actividades"]:
+                raise Rechazo("El maestro desactivó el tiempo libre")
+            dura = self.minutos(p, MAX_LIBRE)
+            self.hasta_libre = time.monotonic() + dura
         else:
             dura = self.minutos(p, MAX_ENLACE)
             url = p.get("url")
@@ -1195,7 +1226,7 @@ def main():
                     sitios.aplicar()
             sitios.revisar()
     finally:
-        sitios.hasta_descanso, sitios.enlaces = 0.0, {}
+        sitios.hasta_descanso, sitios.hasta_libre, sitios.enlaces = 0.0, 0.0, {}
         sitios.aplicar()
 
 
@@ -1283,6 +1314,7 @@ MODOS = [
     ("aprobados", "Solo sitios aprobados", "Se bloquea todo, menos los sitios de tu lista."),
     ("libre", "Sin bloqueo", "Se abre cualquier página, también YouTube. Sigue el filtro de contenido para adultos."),
 ]
+DURACIONES = {30: "30 minutos", 60: "1 hora", 90: "1 hora y media", 120: "2 horas"}
 CSS = b"""
 window { background: #f4f1ea; color: #23302b; }
 .titulo { font-size: 20px; font-weight: bold; }
@@ -1305,12 +1337,12 @@ def lineas(nombre):
         return []
 
 
-def modo_actual():
+def dato(clave, defecto):
     try:
         with open(DATOS + "web.json", encoding="utf-8") as f:
-            return json.load(f)["modo"]
+            return json.load(f)[clave]
     except (OSError, ValueError, KeyError):
-        return "abierto"
+        return defecto
 
 
 def texto(contenido, clase=None):
@@ -1412,6 +1444,21 @@ class Panel(Gtk.Window):
         dos.add(self.permitidos)
         dos.add(self.bloqueados)
         caja.pack_start(dos, True, True, 0)
+        caja.add(texto("Tiempo libre", "seccion"))
+        caja.add(texto("Se abren todas las páginas. El alumno puede usarlo al terminar o acumularlo.", "nota"))
+        fila = Gtk.Box(spacing=8)
+        self.premia = Gtk.CheckButton(label="Por cada")
+        self.cuantas = Gtk.SpinButton.new_with_range(1, 20, 1)
+        self.cuantas.get_accessible().set_name("Actividades terminadas")
+        self.dura = Gtk.ComboBoxText()
+        self.dura.get_accessible().set_name("Duración del tiempo libre")
+        self.unidad = Gtk.Label()
+        for w in (self.premia, self.cuantas, self.unidad, self.dura):
+            fila.add(w)
+        self.premia.connect("toggled", self.revisa)
+        self.cuantas.connect("value-changed", self.revisa)
+        self.dura.connect("changed", self.revisa)
+        caja.add(fila)
         pie = Gtk.Box(spacing=12)
         self.aviso = texto("")
         self.guardar = Gtk.Button(label="Guardar")
@@ -1423,10 +1470,22 @@ class Panel(Gtk.Window):
         self.carga()
 
     def carga(self):
-        self.modo = modo_actual()
+        self.modo = dato("modo", "abierto")
+        premio = dato("tiempo_libre", {"actividades": 1, "minutos": 60})
+        self.premia.set_active(premio["actividades"] > 0)
+        self.cuantas.set_value(premio["actividades"] or 1)
+        self.dura.remove_all()
+        for m in sorted({30, 60, 90, 120, premio["minutos"]}):
+            self.dura.append(str(m), DURACIONES.get(m, f"{m} minutos"))
+        self.dura.set_active_id(str(premio["minutos"]))
+        self.premio = self.premio_elegido()
+        self.revisa()
         self.radios[self.modo].set_active(True)
         self.permitidos.carga([tuple((x.split(" ", 1)[1] + "|").split("|")[:2]) for x in lineas("agregados")])
         self.bloqueados.carga([(x, "") for x in lineas("bloqueados")])
+
+    def premio_elegido(self):
+        return f"{self.cuantas.get_value_as_int() if self.premia.get_active() else 0} {self.dura.get_active_id() or 60}"
 
     def elegido(self):
         return next(k for k, r in self.radios.items() if r.get_active())
@@ -1435,10 +1494,15 @@ class Panel(Gtk.Window):
         q1, n1 = self.permitidos.cambios()
         q2, n2 = self.bloqueados.cambios()
         modo = ["modo", self.elegido()] if self.elegido() != self.modo else []
-        return modo + q1 + q2 + n1 + n2  # primero se quita, para poder pasar un sitio de una lista a la otra
+        premio = ["premio", self.premio_elegido()] if self.premio_elegido() != self.premio else []
+        return modo + premio + q1 + q2 + n1 + n2  # primero se quita, para poder pasar un sitio de una lista a la otra
 
     def revisa(self, *_):
-        if hasattr(self, "guardar"):
+        if hasattr(self, "premio"):
+            for w in (self.cuantas, self.dura):
+                w.set_sensitive(self.premia.get_active())
+            una = self.cuantas.get_value_as_int() == 1
+            self.unidad.set_text("actividad terminada, dar" if una else "actividades terminadas, dar")
             hay = bool(self.cambios() or self.permitidos.campo.get_text().strip() or self.bloqueados.campo.get_text().strip())
             self.guardar.set_sensitive(hay)
             self.di("Hay cambios sin guardar." if hay else "")
@@ -1595,24 +1659,29 @@ anota_modo() {
   echo "$1" > "$MODO"; HECHO="Modo cambiado."
 }
 
+anota_premio() {
+  premio_valido "$1" || fallo "El tiempo libre va de 0 a 20 actividades y de 10 a 240 minutos, por ejemplo \"1 60\""
+  echo "$1" > "$PREMIO"; HECHO="Tiempo libre cambiado."
+}
+
 # guardar OPERACIÓN VALOR [OPERACIÓN VALOR ...]. Si un cambio no es válido, no se guarda ninguno.
 guardar() {
-  local reales=("$AGREGADOS" "$BLOQUEADOS" "$MODO") tmp i=0 f n=0
+  local reales=("$AGREGADOS" "$BLOQUEADOS" "$MODO" "$PREMIO") tmp i=0 f n=0
   mkdir -p "$(dirname "$AGREGADOS")"
   tmp=$(mktemp -d)
   # shellcheck disable=SC2064
   trap "rm -rf '$tmp'" EXIT
   for f in "${reales[@]}"; do if [[ -f $f ]]; then cp "$f" "$tmp/${f##*/}"; else : > "$tmp/${f##*/}"; fi; done
-  AGREGADOS=$tmp/agregados BLOQUEADOS=$tmp/bloqueados MODO=$tmp/modo HECHO=""
+  AGREGADOS=$tmp/agregados BLOQUEADOS=$tmp/bloqueados MODO=$tmp/modo PREMIO=$tmp/premio HECHO=""
   while (($#)); do
     case $1 in
       permitir) if [[ $2 == *"|"* ]]; then anota_permitir "${2%%|*}" "${2#*|}"; else anota_permitir "$2"; fi;;
-      quitar|bloquear|desbloquear|modo) "anota_$1" "$2";;
+      quitar|bloquear|desbloquear|modo|premio) "anota_$1" "$2";;
       *) fallo "Cambio desconocido: $1";;
     esac
     n=$((n+1)); shift 2
   done
-  AGREGADOS=${reales[0]} BLOQUEADOS=${reales[1]} MODO=${reales[2]}
+  AGREGADOS=${reales[0]} BLOQUEADOS=${reales[1]} MODO=${reales[2]} PREMIO=${reales[3]}
   for f in "${reales[@]}"; do install -m 0644 "$tmp/${f##*/}" "$f.nuevo"; mv -f "$f.nuevo" "$f"; done
   # Se vuelve a leer todo desde cero, sin arrastrar las listas ya cargadas
   bash "$0" --recargar
@@ -1758,7 +1827,7 @@ revisar() {
   paso "Esto se haría"
   info "Administrador: $MAESTRO"
   info "Alumnos: ${ALUMNOS[*]}"
-  info "Bloqueo de páginas: $MODO_WEB"
+  info "Bloqueo de páginas: $MODO_WEB | Tiempo libre: ${TIEMPO_LIBRE% *} actividades = ${TIEMPO_LIBRE#* } min"
   info "Sitios permitidos:"; printf '     %s\n' "${SITIOS[@]%%|*}"
   info "Navegador: $NAVEGADOR | DNS: ${DNS_FILTRO:-sin filtro} | Videos: ${#VIDEOS[@]}"
   info "Apps en la barra:"; printf '     %s\n' "${APPS[@]%%|*}"
@@ -1771,7 +1840,7 @@ accion=${1:-}
 case $accion in
   --revisar|--aplicar|--web|--verificar|--deshacer|--sitios) ;;
   --recargar) ;;
-  --permitir|--quitar|--bloquear|--desbloquear|--modo) [[ -n ${2:-} ]] || fallo "Falta la dirección o el modo";;
+  --permitir|--quitar|--bloquear|--desbloquear|--modo|--premio) [[ -n ${2:-} ]] || fallo "Falta el valor";;
   --guardar) (($# >= 3 && $# % 2 == 1)) || fallo "No hay cambios que guardar";;
   *) sed -n '2,5p' "$0"; exit 2;;
 esac
@@ -1779,13 +1848,13 @@ esac
 if [[ $accion == --deshacer ]]; then deshacer; exit; fi
 cargar_conf
 comprobar_sistema
-if [[ $accion =~ ^--(permitir|quitar|bloquear|desbloquear|modo|guardar)$ && ! -d $ESTADO ]]; then fallo "Primero ejecuta --aplicar"; fi
+if [[ $accion =~ ^--(permitir|quitar|bloquear|desbloquear|modo|premio|guardar)$ && ! -d $ESTADO ]]; then fallo "Primero ejecuta --aplicar"; fi
 case $accion in
   --revisar) revisar;;
   --verificar) verificar;;
   --sitios) printf '%s\n' "${SITIOS[@]%%|*}" "${VIDEOS[@]%%|*}";;
   --permitir) guardar permitir "$2${3:+|$3}";;
-  --quitar|--bloquear|--desbloquear|--modo) guardar "${accion#--}" "$2";;
+  --quitar|--bloquear|--desbloquear|--modo|--premio) guardar "${accion#--}" "$2";;
   --guardar) guardar "${@:2}";;
   --recargar) web;;
   --web) install -d -m 0700 "$ESTADO"; web; herramientas; info "Los cambios se aplican solos en unos segundos.";;

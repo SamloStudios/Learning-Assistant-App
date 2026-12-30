@@ -49,16 +49,17 @@ const lee = async tab => {
   const texto = r.map(x => x.texto).filter((t, i, l) => t.length > 40 && l.indexOf(t) === i).join('\n\n').slice(0, 60000);
   const urls = new Set();
   const adjuntos = r.flatMap(x => x.adjuntos).filter(a => !urls.has(a.url) && urls.add(a.url)).slice(0, 12);
-  return { url: tab.url, moodle: !!principal.moodle, medios: principal.medios || 0, titulo: principal.titulo || tab.title || '', texto, adjuntos };
+  return { url: tab.url, moodle: !!principal.moodle, intento: !!principal.intento, hecha: !!principal.hecha, rubrica: principal.rubrica || '', medios: principal.medios || 0, titulo: principal.titulo || tab.title || '', texto, adjuntos };
 };
 const parece = p => {
   if (p.moodle) {
     const u = new URL(p.url), [, tipo, hoja] = u.pathname.match(/\/mod\/(\w+)\/(\w+)\.php$/) || [];
     // El tablero, el curso y las calificaciones nombran muchas tareas, pero no son una
+    if (p.hecha || /no est[aá] disponible actualmente|not currently available/i.test(p.texto)) return false;
     if (!tipo || /^(edit|grad)/.test(u.searchParams.get('action') || '')) return false;
-    if (/^(assign|workshop)$/.test(tipo)) return hoja === 'view' && (p.texto.length > 60 || p.adjuntos.length > 0);
+    if (/^(assign|workshop|quiz)$/.test(tipo)) return hoja === 'view' && (p.texto.length > 60 || p.adjuntos.length > 0);
     if (tipo === 'forum') return /^(view|discuss)$/.test(hoja) && p.texto.length > 150;
-    if (hoja !== 'view' || tipo === 'quiz') return false;
+    if (hoja !== 'view') return false;
   }
   const t = (p.titulo + '\n' + p.texto).toLowerCase();
   const pistas = [/actividad(es)? integradora/, /\bcasos?\b/, /instrucciones|indicaciones/, /r[uú]brica|criterios de evaluaci[oó]n/, /fecha (l[ií]mite|de entrega)|entregar|env[ií]o|agregar entrega/, /qu[eé] (voy a|vas a|necesito) (hacer|aprender)/, /\bforo\b/];
@@ -89,6 +90,7 @@ async function evento(e) {
     try {
       if (/\.pdf($|\?)/i.test(tab.url)) { const d = await documento(tab.url); return aApp(d.ok ? { tipo: 'tarea', re: e.re, url: tab.url, titulo: d.nombre, texto: d.texto, adjuntos: [] } : { tipo: 'tarea', re: e.re, error: d.error }); }
       const p = await lee(tab);
+      if (p.intento) return aApp({ tipo: 'tarea', re: e.re, error: 'Estás dentro del cuestionario y aquí no leo las preguntas. Si un tema se te complica, pregúntame por el tema.' });
       if (p.texto.length < 40 && !p.adjuntos.length) return aApp({ tipo: 'tarea', re: e.re, error: p.medios ? 'Aquí las instrucciones vienen en una imagen o un video. Escríbelas con tus palabras en «Cambiar de tarea».' : 'En esta página no veo instrucciones. Abre la actividad y vuelve a intentarlo.' });
       return aApp({ tipo: 'tarea', re: e.re, ...p });
     } catch { return aApp({ tipo: 'tarea', re: e.re, error: 'No pude leer esa página. Copia las instrucciones y pégalas.' }); }
@@ -106,6 +108,7 @@ async function evento(e) {
     for (const [i, url] of urls.slice(0, 5).entries()) abre((await chrome.tabs.create({ active: i === 0 })).id, url);
   }
   if (e.tipo === 'revisa_pestanas') await revisa();
+  if (e.tipo === 'que_sitio') { ultimo = ''; avisaSitio(); }
   if (e.tipo === 'vuelve') await vuelveATarea();
 }
 // La política no cierra lo que ya está abierto: al terminar el descanso lo cierra la extensión
@@ -114,17 +117,18 @@ async function revisa() {
   const cierra = [];
   for (const t of tabs) { const r = await pide({ op: 'permitido', url: t.url }); if (r.ok && r.permitido === false) cierra.push(t); }
   if (!cierra.length) return;
+  // Para el siguiente descanso solo se guardan los videos
   const { guardadas = [] } = await chrome.storage.local.get('guardadas');
-  await chrome.storage.local.set({ guardadas: [...new Set([...cierra.map(t => t.url), ...guardadas])].slice(0, 5) });
+  await chrome.storage.local.set({ guardadas: [...new Set([...cierra.map(t => t.url).filter(u => /^https:\/\/([\w-]+\.)*youtube\.com\//.test(u)), ...guardadas])].slice(0, 5) });
   if (cierra.length >= (await chrome.tabs.query({})).length) await chrome.tabs.create({});
   await chrome.tabs.remove(cierra.map(t => t.id));
 }
 
 // ---- Avisar cuando se abre una tarea del portal ----
 chrome.tabs.onUpdated.addListener((id, c, tab) => {
-  if (c.status !== 'complete' || !esPortal(tab.url) || Date.now() - (ofrecidas.get(tab.url) || 0) < 3e5) return;
+  if (c.status !== 'complete' || !esPortal(tab.url)) return;
   setTimeout(async () => {
-    try { const p = await lee(tab); if (parece(p)) { ofrecidas.set(tab.url, Date.now()); aApp({ tipo: 'parece_tarea', ...p }); } } catch { /* la pestaña se cerró */ }
+    try { const p = await lee(tab); if (p.hecha) aApp({ tipo: 'aula', url: p.url }); if (parece(p) && Date.now() - (ofrecidas.get(tab.url) || 0) > 3e5) { ofrecidas.set(tab.url, Date.now()); aApp({ tipo: 'parece_tarea', ...p }); } } catch { /* la pestaña se cerró */ }
   }, 1200);
 });
 
@@ -136,9 +140,11 @@ const avisaSitio = () => {
     const w = await chrome.windows.getLastFocused().catch(() => null), t = w?.focused && !w.incognito ? await activa() : null;
     const u = t && /^https?:/.test(t.url || '') ? new URL(t.url) : null, propio = u && (u.hostname === '127.0.0.1' || esPortal(t.url));
     const sitio = u && !propio ? u.hostname.replace(/^www\./, '') : '', titulo = sitio ? (t.title || '').slice(0, 120) : '';
-    if (sitio + titulo === ultimo) return;
-    ultimo = sitio + titulo;
-    aApp({ tipo: 'sitio', sitio, titulo });
+    const intento = !!u && esPortal(t.url) && /\/mod\/quiz\/(attempt|summary|review|startattempt)\.php$/.test(u.pathname);
+    const clave = sitio + titulo + intento;
+    if (clave === ultimo) return;
+    ultimo = clave;
+    aApp({ tipo: 'sitio', sitio, titulo, intento });
   }, 1000);
 };
 chrome.tabs.onActivated.addListener(avisaSitio);
