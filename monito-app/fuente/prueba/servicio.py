@@ -1,5 +1,5 @@
 # Pruebas del servicio por el socket, con cuentas distintas
-import base64, io, json, subprocess, zipfile
+import time, os, base64, io, json, subprocess, zipfile
 
 D = "/srv/deb"
 PY = ('import socket,sys\ns=socket.socket(socket.AF_UNIX);s.connect("/run/monito/app.sock")\n'
@@ -59,6 +59,39 @@ ok("descanso de 60 no", not q("alumno", {"op": "descanso", "minutos": 60})["ok"]
 ok("enlace fuera del portal no", q("alumno", {"op": "enlace", "url": "https://x.com", "origen": "https://malo.com/sep.gob.mx"}).get("code") == "enlace")
 ok("dominio parecido no", q("alumno", {"op": "enlace", "url": "https://x.com", "origen": "https://nosep.gob.mx/"}).get("code") == "enlace")
 ok("petición rara", q("alumno", [1]).get("code") == "invalid_request")
+import json as J
+P, E, AJ = D + "/var/lib/monito/alumno/premio.json", D + "/var/lib/monito/alumno/estado.json", "/tmp/ajuste.json"
+[os.unlink(f) for f in (P, AJ) if os.path.exists(f)]
+antes = open(E).read() if os.path.exists(E) else None
+q("alumno", {"op": "guardar", "estado": {"S": {"v": 1, "n": 0}}})
+ok("sin metas no hay premio", q("alumno", {"op": "terminada", "act": "a"}).get("code") == "terminada")
+ok("sin saldo no hay tiempo libre", q("alumno", {"op": "libre"}).get("code") == "libre")
+q("alumno", {"op": "guardar", "estado": {"S": {"v": 1, "n": 3}}})
+ok("una actividad da 1 hora", q("alumno", {"op": "terminada", "act": "a"})["premio"]["saldo"] == 60)
+ok("la misma no cuenta dos veces", q("alumno", {"op": "terminada", "act": "a"})["premio"]["saldo"] == 60)
+ok("se acumulan", q("alumno", {"op": "terminada", "act": "b"})["premio"]["saldo"] == 120)
+r = q("alumno", {"op": "libre"})
+ok("se usa el saldo", r["ok"] and r["premio"]["saldo"] == 0 and 7190 < r["hasta"] - time.time() <= 7200, r)
+ok("durante el tiempo libre todo se permite", q("alumno", {"op": "permitido", "url": "https://x.com"})["permitido"])
+ok("lo que sobra vuelve", q("alumno", {"op": "fin_libre"})["premio"]["saldo"] == 119)
+ok("al terminar se cierra", not q("alumno", {"op": "permitido", "url": "https://x.com"})["permitido"])
+[q("alumno", {"op": "terminada", "act": x}) for x in "cde"]
+r = q("alumno", {"op": "libre"})
+ok("nunca más de 4 horas seguidas", r["premio"]["saldo"] == 59 and r["hasta"] - time.time() <= 14400, r)
+q("alumno", {"op": "fin_libre"})
+J.dump({"actividades": 2, "minutos": 30}, open(AJ, "w"))
+a, b = [q("alumno", {"op": "terminada", "act": x})["premio"] for x in "fg"]
+ok("respeta la regla del panel", (a["cuenta"], a["saldo"], b["cuenta"], b["saldo"]) == (1, 298, 0, 328), [a, b])
+J.dump({"actividades": 0, "minutos": 30}, open(AJ, "w"))
+ok("apagado no abre", not q("alumno", {"op": "libre"})["ok"] and q("alumno", {"op": "premio"})["premio"]["saldo"] == 328)
+os.unlink(AJ)
+q("alumno", {"op": "libre"})
+time.sleep(max(0, 46 - (time.time() - os.path.getmtime("/tmp/serv.log"))) if os.path.getsize("/tmp/serv.log") else 0)
+z = __import__("socket").socket(1); z.connect(D + "/run/pc-estudio/sitios.sock"); z.sendall(b'{"op":"fin_libre"}\n'); z.recv(99)
+p = q("alumno", {"op": "premio"})["premio"]
+ok("si el maestro lo corta, vuelve al saldo", p["hasta"] == 0 and 326 <= p["saldo"] < 328, p)
+os.unlink(P)
+if antes: open(E, "w").write(antes)
 q("alumno", {"op": "ordenes"})
 q("maestro", {"op": "orden", "orden": {"tipo": "atendidas"}})
 a, b = q("alumno", {"op": "ordenes"})["ordenes"], q("alumno", {"op": "ordenes"})["ordenes"]

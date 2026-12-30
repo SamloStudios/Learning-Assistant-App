@@ -35,7 +35,7 @@ const opciones=()=>{const m=[],dos=(...b)=>{const d=document.createElement('div'
  if(E.desvio){m.push(dos(bot('Volver a mi tarea','vuelve','p'),bot('Sí me sirve','sirve')));return m}
  if(!encima)return m;
  if(E.listo===false){m.push(bot('Empezar','abre','p'));return m}
- if((E.fase==='trabajo'&&!E.pausa||E.fase==='entrega')&&!E.ocupado)m.push(bot('Mostrar mi progreso','progreso','p'),nota('La imagen de tu ventana al frente se envía a la IA por internet.'));
+ if((E.fase==='trabajo'&&!E.pausa||E.fase==='entrega'||E.fase==='revision')&&!E.ocupado)m.push(bot('Mostrar mi progreso','progreso','p'),nota('La imagen de tu ventana al frente se envía a la IA por internet.'));
  if(E.fase==='trabajo'&&!E.pausa)m.push(dos(bot('Ya terminé','termine'),bot('Pausar','pausar')));
  if(E.fase==='acuerdo')m.push(bot('Leer la tarea que tengo abierta','lee_activa'));
  m.push(dos(bot('Abrir la app','abre'),bot('Ocultar','oculta')));return m};
@@ -46,7 +46,7 @@ const pinta=()=>{$('caja').hidden=oculto;$('lengua').hidden=!oculto;$('moni').da
  $('bub').hidden=!(E.frase&&(Date.now()<verBub||encima||E.oferta||E.desvio));$('bub').textContent=E.frase||'';
  const l=JSON.stringify([encima,E.fase,E.pausa,E.ocupado,E.oferta,E.desvio,E.espera]);if(l!==llave){llave=l;const o=opciones();$('menu').replaceChildren(...o);$('menu').hidden=!o.length}
  hora();requestAnimationFrame(zonas)};
-const hora=()=>{const r=E.pausa?E.queda:(E.fin||0)-Date.now(),v=E.fase==='trabajo'||E.fase==='descanso',s=Math.ceil(Math.abs(r)/1000),t=v?(E.pausa?'Pausa ':'')+(r<=-1000?'+':'')+(s/60|0)+':'+String(s%60).padStart(2,'0'):'';
+const hora=()=>{const r=E.pausa?E.queda:(E.fin||0)-Date.now(),v=E.fase==='trabajo'||E.fase==='descanso'||E.fase==='libre',s=Math.ceil(Math.abs(r)/1000),t=v?(E.pausa?'Pausa ':'')+(r<=-1000?'+':'')+(s/60|0)+':'+String(s%60).padStart(2,'0'):'';
  $('hora').hidden=!t;$('hora').textContent=t+(E.hay&&t&&E.fase==='trabajo'?' · '+E.pct+'%':'');$('hora').className=r<0?'x':'';$('lengua').textContent=(E.nombre||'Didacta')+(t?' '+t:'')};
 const da=(g,ms)=>{gesto=g;$('fig').dataset.g=g;if(ms)setTimeout(()=>{if(gesto===g){gesto='';$('fig').dataset.g=''}},ms)};
 let tono=0;

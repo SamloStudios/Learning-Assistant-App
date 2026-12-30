@@ -12,6 +12,9 @@ MOODLE = """<!doctype html><meta charset=utf-8><title>Actividad integradora 1. L
 <div class="submissionstatustable"><table><tr><th>Estatus</th><td>Enviado por NOMBRE_DEL_ALUMNO</td></tr></table></div></div></section>"""
 INCRUSTADO = '<!doctype html><body id="page-mod-resource-view"><div role="main"><object data="https://g01.prepaenlinea.sep.gob.mx/c1/pluginfile.php/7/mod_resource/content/1/i.pdf"></object></div>'
 
+QUIZ = """<!doctype html><meta charset=utf-8><title>Submódulo 1 G1: Cuestionario formativo 1 | SEP</title><body id="page-mod-quiz-view"><header id="page-header"><h1>Submódulo 1</h1></header><section id="region-main"><div role="main"><div data-region="activity-dates">Cierra: domingo, 17 de enero de 2027, 23:59</div><div class="activity-description" id="intro"><h2>Cuestionario formativo 1</h2><p>Propósito formativo: reconocer los usos de la cultura digital en la vida diaria y sus riesgos.</p></div><p>Método de calificación: Calificación más alta</p>%s</div></section>"""
+INTENTO = "<!doctype html><meta charset=utf-8><title>Cuestionario formativo 1 (página 1 de 3)</title><body id=page-mod-quiz-attempt><div role=main><div class=que><h1>PREGUNTA_SECRETA</h1></div></div>"
+
 
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -20,6 +23,10 @@ class H(http.server.BaseHTTPRequestHandler):
             b, t = (A / "i.pdf").read_bytes(), "application/pdf"
         elif self.path.startswith("/c1/mod/url"):  # Moodle manda los enlaces externos por una página suya
             self.send_response(303); self.send_header("Location", "https://revista.ejemplo.org/celula"); self.send_header("Content-Length", "0"); self.end_headers(); return
+        elif "/quiz/attempt" in self.path:
+            b, t = INTENTO.encode(), "text/html"
+        elif "/quiz/" in self.path:
+            b, t = (QUIZ % ("<h3>Sus intentos</h3><div>Estado: Terminado</div>" if Path("/tmp/hecho").exists() else "")).encode(), "text/html"
         elif self.path.startswith("/c1/"):
             b, t = (INCRUSTADO if "resource" in self.path else MOODLE).encode(), "text/html"
         elif "sep.gob.mx" in h:

@@ -223,7 +223,7 @@ class App(Gtk.Application):
         super().__init__(application_id="mx.monito.Estudio", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.add_main_option("fondo", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE, "Empieza solo con el monito flotante", None)
         self.ventana = self.flota = None
-        self.ultimo, self.cortes, self.esperas, self.sig, self.activa, self.espera, self.tomando = {}, {}, {}, 1, None, False, False
+        self.ultimo, self.cortes, self.esperas, self.sig, self.activa, self.espera, self.tomando, self.intento = {}, {}, {}, 1, None, False, False, False
 
     def do_command_line(self, linea):
         fondo = linea.get_options_dict().contains("fondo")
@@ -308,6 +308,9 @@ class App(Gtk.Application):
         self.pon_espera(False)
         x, y, w, h = v.get_client_window_geometry()
         titulo = v.get_name() or ""
+        if self.intento and titulo.endswith("Brave"):
+            self.moni(f"aviso({json.dumps('Esa ventana muestra las preguntas del cuestionario y no las reviso. Cuéntame qué tema te cuesta y lo vemos.')})")
+            return
         self.tomando = True
         self.flota.hide()
 
@@ -397,6 +400,8 @@ class App(Gtk.Application):
                     s.sendall(b'{"op":"escucha","como":"app"}\n')
                     for linea in s.makefile():
                         d = json.loads(linea)
+                        if d.get("ok"):  # Brave pudo quedar abierto desde antes: se pregunta qué hay al frente
+                            threading.Thread(target=servicio, args=({"op": "a_ext", "dato": {"tipo": "que_sitio"}},), daemon=True).start()
                         if "evento" in d:
                             GLib.idle_add(self.evento, d["evento"])
             except (OSError, ValueError):
@@ -411,7 +416,10 @@ class App(Gtk.Application):
                 f({**e, "ok": not e.get("error"), "adjuntos": e.get("adjuntos") or []})
         elif t == "parece_tarea":
             self.moni(f"ofrece({json.dumps(e)})")
+        elif t == "aula":
+            self.moni(f"enAula({json.dumps(str(e.get('url') or '')[:500])})")
         elif t == "sitio":
+            self.intento = bool(e.get("intento"))
             self.moni(f"sitio({json.dumps({k: str(e.get(k) or '')[:120] for k in ('sitio', 'titulo')})})")
         elif t == "aviso":
             self.moni(f"aviso({json.dumps(str(e.get('texto'))[:300])})")
@@ -447,6 +455,15 @@ class App(Gtk.Application):
             for s in self.cortes.pop(d["id"], []):
                 try:
                     s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            contesta({"ok": True})
+        elif op == "abre_url":
+            url = str(d.get("url") or "")
+            if url.startswith("https://"):  # Brave aplica además su lista de sitios permitidos
+                self.ventana.iconify()
+                try:
+                    subprocess.Popen(["brave-browser", "--", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except OSError:
                     pass
             contesta({"ok": True})

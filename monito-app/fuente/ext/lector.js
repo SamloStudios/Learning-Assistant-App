@@ -6,9 +6,12 @@
   const discusion = document.body.id === 'page-mod-forum-discuss';
   const primero = zona && discusion && zona.querySelector('.forumpost .post-content-container,.forumpost .posting,.forumpost');
   const raiz = primero || zona || document.querySelector('main,[role=main],article') || document.body;
+  const cuestionario = /^page-mod-quiz-(\w+)/.exec(document.body.id)?.[1];
+  // Las preguntas y las respuestas de un cuestionario no se leen nunca
+  if (cuestionario && cuestionario !== 'view') return { url: location.href, moodle, intento: true, titulo: '', texto: '', rubrica: '', adjuntos: [], medios: 0 };
   const limpio = t => (t || '').trim().replace(/\s+/g, ' ');
 
-  const AJENO = '.submissionstatustable,.submissionsummarytable,.submissionlinks,.feedback,.feedbacktable,.quizattemptsummary,.quizattempt,' +
+  const AJENO = '.submissionstatustable,.submissionsummarytable,.submissionlinks,.feedback,.feedbacktable,.quizattemptsummary,.quizattempt,.continuebutton,' +
     '.discussion-list,.forumheaderlist,.forumpost .forumpost,.comment-ctrl,.comment-area,.userpicture,.activity-navigation,.completion-info,' +
     '[data-region="completion-info"],form,.accesshide,.sr-only,.visually-hidden';
   const ajeno = moodle ? [...raiz.querySelectorAll(AJENO)] : [];
@@ -16,6 +19,25 @@
   for (const f of moodle ? raiz.querySelectorAll('.submissionstatustable tr,.submissionsummarytable tr') : []) {
     const c = [...f.cells].map(x => limpio(x.innerText));
     if (/^(fecha (de entrega|l[ií]mite)|due date|cut-?off date)/i.test(c[0] || '')) plazos.push(c.join(': '));
+  }
+  for (const f of moodle ? document.querySelectorAll('[data-region="activity-dates"],.activity-dates') : []) if (!raiz.contains(f)) plazos.push(...f.innerText.split('\n').map(limpio).filter(Boolean));
+
+  // La rúbrica viene dentro del estado de la entrega: se copian los criterios y sus puntos, no el estado ni la calificación
+  let rubrica = '';
+  const estado = moodle && raiz.querySelector('.submissionstatustable'), tablas = estado ? [...estado.querySelectorAll('[class*="gradingform"] table')].filter(t => !t.parentElement.closest('table')) : [];
+  if (tablas.length) {
+    const fuera = [...estado.querySelectorAll('table,form,.submissionsummarytable,.comment-ctrl,.accesshide,.sr-only,h3')].filter(e => !e.contains(tablas[0]) || e === tablas[0]);
+    const eran = fuera.map(e => [e, e.getAttribute('style')]);
+    fuera.forEach(e => e.style.setProperty('display', 'none', 'important'));
+    rubrica = estado.innerText.trim();
+    for (const [e, s] of eran) { e.setAttribute('style', s || ''); if (s === null) e.removeAttribute('style'); }
+    for (const f of tablas.flatMap(t => [...t.rows])) {
+      const [criterio, niveles] = f.cells;
+      if (!niveles) continue;
+      const n = [...niveles.querySelectorAll('.level')].map(x => limpio(x.innerText)).filter(Boolean);
+      rubrica += '\n- ' + limpio(criterio.innerText) + '\n  ' + (n.length ? n.join(' | ') : limpio(niveles.innerText));
+    }
+    rubrica = rubrica.replace(/\n{3,}/g, '\n\n').slice(0, 8000);
   }
   // innerText solo respeta la página ya dibujada: lo ajeno se esconde un instante y se devuelve igual
   const antes = ajeno.map(e => [e, e.getAttribute('style')]);
@@ -48,9 +70,18 @@
   } finally {
     for (const [e, s] of antes) { e.setAttribute('style', s || ''); if (s === null) e.removeAttribute('style'); }
   }
-  // Según la versión de Moodle, el h1 es la actividad o el curso; en el segundo caso la actividad va en un h2
-  const h2 = zona && [...zona.querySelectorAll('h2')].find(h => !h.closest('.no-overflow,#intro,.activity-description,.forumpost') && limpio(h.innerText) && document.title.includes(limpio(h.innerText)));
-  const titulo = limpio((h2 || document.querySelector('h1'))?.innerText) || document.title;
+  // El encabezado de esta página puede ser el curso: la pestaña dice «curso: actividad», así que vale el que aparece más al final
+  const llano = t => limpio(t).toLowerCase().replace(/\.$/, ''), pestana = llano(document.title);
+  const nombres = [...document.querySelectorAll('h1,h2,h3,.breadcrumb li:last-child')].map(h => limpio(h.innerText)).filter(t => t && pestana.includes(llano(t))).sort((a, b) => (pestana.lastIndexOf(llano(b)) + llano(b).length) - (pestana.lastIndexOf(llano(a)) + llano(a).length) || b.length - a.length);
+  const titulo = (moodle && nombres[0]) || limpio(document.querySelector('h1')?.innerText) || document.title;
+  // En un cuestionario, lo que sigue a las instrucciones son los intentos y la calificación del alumno
+  let hecha = !!raiz.querySelector('.submissionstatussubmitted');
+  if (cuestionario) {
+    const corte = texto.search(/^\s*(calificaci[oó]n m[aá]s alta: ?\d|su calificaci[oó]n|sus intentos|resumen de sus intentos|highest grade: ?\d|your attempts|summary of your previous)/im);
+    hecha = /(^|\n)\s*((estado|estatus|status|state)\s*:?\s*)?(terminado|finished)\b/i.test(corte < 0 ? '' : texto.slice(corte)) || !!raiz.querySelector('.quizattemptsummary .statedetails');
+    if (corte >= 0) texto = texto.slice(0, corte);
+    texto = 'Cuestionario que se contesta en el aula.\n' + texto.trim();
+  }
   texto = [...plazos.filter(p => !texto.includes(p)), texto.replace(/\n{3,}/g, '\n\n').trim()].join('\n');
-  return { url: location.href, moodle, titulo: titulo.slice(0, 160), texto: texto.slice(0, 60000), adjuntos: adjuntos.slice(0, 12), medios: raiz.querySelectorAll('img[src*="pluginfile"],video,iframe').length };
+  return { url: location.href, moodle, titulo: titulo.slice(0, 160), texto: texto.slice(0, 60000), adjuntos: adjuntos.slice(0, 12), rubrica, hecha, medios: raiz.querySelectorAll('img[src*="pluginfile"],video,iframe').length };
 })();

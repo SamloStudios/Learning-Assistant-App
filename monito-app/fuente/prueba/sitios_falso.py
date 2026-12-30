@@ -9,7 +9,8 @@ s = socket.socket(socket.AF_UNIX)
 s.bind(p)
 os.chmod(p, 0o666)
 s.listen()
-fin, extra = 0, set()
+fin, extra, libre = 0, set(), 0
+AJUSTE = "/tmp/ajuste.json"  # regla del tiempo libre, para cambiarla en las pruebas
 P = "/srv/deb/etc/brave/policies/managed/monito-prueba.json"
 
 
@@ -17,6 +18,8 @@ def politica():
     """Reescribe la lista permitida, como hará el script real."""
     from urllib.parse import urlsplit
     ok = ["sep.gob.mx", "127.0.0.1", "juegos.ejemplo.org", "chrome-extension://*"] + [urlsplit(u).hostname for u in extra]
+    if time.time() < libre:
+        ok = ["*"]
     if time.time() < fin:
         ok.append("youtube.com")
     os.makedirs(os.path.dirname(P), exist_ok=True)
@@ -42,11 +45,21 @@ while True:
     if o == "enlace":
         extra.add(d["url"])
         r["hasta"] = time.time() + 7200
-    if o in ("descanso", "fin_descanso", "enlace"):
+    aj = json.load(open(AJUSTE)) if os.path.exists(AJUSTE) else {"actividades": 1, "minutos": 60}
+    if o == "libre":
+        if aj["actividades"] and 1 <= d["minutos"] <= 240:
+            libre = r["hasta"] = time.time() + d["minutos"] * 60
+        else:
+            r = {"ok": False, "error": "El tiempo libre está apagado"}
+    if o == "fin_libre":
+        libre = 0
+    if o == "estado":
+        r.update(modo="libre" if time.time() < libre else "abierto", tiempo_libre=aj, hasta_libre=libre if time.time() < libre else 0)
+    if o in ("descanso", "fin_descanso", "enlace", "libre", "fin_libre"):
         politica()
     if o == "permitido":
         u = d["url"]
-        r["permitido"] = "sep.gob.mx" in u or "127.0.0.1" in u or u in extra or (time.time() < fin and "youtube" in u)
+        r["permitido"] = time.time() < libre or "sep.gob.mx" in u or "127.0.0.1" in u or u in extra or (time.time() < fin and "youtube" in u)
     with open("/tmp/sitios.log", "a") as f:
         f.write(json.dumps([d, r]) + "\n")
     c.sendall((json.dumps(r) + "\n").encode())
