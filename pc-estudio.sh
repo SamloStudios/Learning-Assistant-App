@@ -1606,7 +1606,7 @@ for navegador in ("BraveSoftware/Brave-Browser", "chromium"):
         instaladas = datos["extensions"]["settings"]
     except (OSError, ValueError, KeyError):
         continue
-    cambio = False
+    disponibles = {}
     for xml in ("/usr/share/pc-estudio/web/ext/actualizar.xml", "/opt/monito/extension.xml"):
         try:
             texto = pathlib.Path(xml).read_text(encoding="utf-8")
@@ -1614,17 +1614,23 @@ for navegador in ("BraveSoftware/Brave-Browser", "chromium"):
             continue
         ident = re.search(r"appid=['\"]([a-p]{32})['\"]", texto)
         version = re.search(r"<updatecheck[^>]* version=['\"]([0-9.]+)['\"]", texto)
-        if not ident or not version or ident[1] not in instaladas:
-            continue
-        if instaladas[ident[1]].get("manifest", {}).get("version") != version[1]:
-            del instaladas[ident[1]]
-            shutil.rmtree(perfil / "Extensions" / ident[1], ignore_errors=True)
-            cambio = True
-    if cambio:
+        if ident and version:
+            disponibles[ident[1]] = version[1]
+    # Brave guarda aparte una copia del proceso de fondo de cada extensión y la seguiría usando.
+    # Esta marca dice con qué versiones se limpió por última vez.
+    marca, actual = perfil / "pc-estudio-extensiones", json.dumps(disponibles, sort_keys=True)
+    if marca.is_file() and marca.read_text(encoding="utf-8") == actual:
+        continue
+    for ident in disponibles:
+        instaladas.pop(ident, None)
+        shutil.rmtree(perfil / "Extensions" / ident, ignore_errors=True)
+    shutil.rmtree(perfil / "Service Worker", ignore_errors=True)  # los sitios lo vuelven a crear
+    if disponibles:
         nuevo = perfil / "Preferences.nuevo"
         nuevo.write_text(json.dumps(datos, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         os.chmod(nuevo, 0o600)
         os.replace(nuevo, perfil / "Preferences")
+    marca.write_text(actual, encoding="utf-8")
 X
   # Xfce no abre por su cuenta la ventana que pide la contraseña
   escribir /etc/xdg/autostart/pc-estudio-polkit.desktop <<'X'
