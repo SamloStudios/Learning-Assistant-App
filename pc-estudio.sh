@@ -72,8 +72,8 @@ DISTRACCIONES=(
   discord.com discord.gg discordapp.com telegram.org t.me whatsapp.com wa.me bsky.app
   mastodon.social vk.com ok.ru weibo.com bereal.com 9gag.com imgur.com ifunny.co memedroid.com
   cuantocabron.com 4chan.org omegle.com ome.tv chatroulette.com tinder.com badoo.com bumble.com
-  # video y series
-  youtube.com youtu.be youtube-nocookie.com yewtu.be piped.video invidious.io inv.nadeko.net
+  # video y series (YouTube queda abierto, sin Shorts)
+  youtube.com/shorts yewtu.be piped.video invidious.io inv.nadeko.net
   netflix.com primevideo.com disneyplus.com starplus.com max.com hbomax.com hulu.com
   paramountplus.com peacocktv.com crunchyroll.com vix.com viki.com tubitv.com pluto.tv mubi.com
   clarovideo.com tv.apple.com twitch.tv kick.com trovo.live dailymotion.com bilibili.com
@@ -647,10 +647,12 @@ extension() {
 {
   "manifest_version": 3,
   "name": "PC de estudio",
-  "version": "1.1",
-  "description": "Limita las recomendaciones de los videos y abre los enlaces de la Prepa a YouTube sin salir a YouTube.",
-  "permissions": ["declarativeNetRequestWithHostAccess"],
-  "content_scripts": [{"matches": ["https://*.sep.gob.mx/*"], "js": ["enlaces.js"], "run_at": "document_start", "all_frames": true}],
+  "version": "1.2",
+  "description": "Limita las recomendaciones de los videos insertados, abre aparte los que enlaza la Prepa y quita los Shorts.",
+  "permissions": ["declarativeNetRequestWithHostAccess", "storage"],
+  "storage": {"managed_schema": "ajustes.json"},
+  "content_scripts": [{"matches": ["https://*.youtube.com/*"], "js": ["shorts.js"], "css": ["shorts.css"], "run_at": "document_start"},
+    {"matches": ["https://*.sep.gob.mx/*"], "js": ["enlaces.js"], "run_at": "document_start", "all_frames": true}],
   "host_permissions": ["<all_urls>"],
   "declarative_net_request": {"rule_resources": [{"id": "youtube", "enabled": true, "path": "youtube.json"}]}
 }
@@ -661,6 +663,37 @@ X
   "action": {"type": "redirect", "redirect": {"transform": {"queryTransform": {"addOrReplaceParams": [{"key": "rel", "value": "0"}]}}}},
   "condition": {"urlFilter": "/embed/", "requestDomains": ["youtube.com", "youtube-nocookie.com"], "resourceTypes": ["sub_frame"]}
 }]
+X
+  # YouTube cambia de página sin recargar y Brave no lo nota: aquí se corta al entrar a un Short
+  # desde la portada. La política dice si toca (no durante el tiempo libre ni sin bloqueo).
+  escribir "$d/ajustes.json" <<'X'
+{"type": "object", "properties": {"shorts": {"type": "boolean"}}}
+X
+  escribir "$d/shorts.js" <<'X'
+let permitidos = true;
+const esShort = ruta => /^\/shorts(\/|$)/.test(ruta) || /^\/(@|channel\/|c\/|user\/).*\/shorts\/?$/.test(ruta);
+const revisa = () => { if (!permitidos && esShort(location.pathname)) location.replace('https://' + location.host + '/'); };
+const lee = async () => {
+  permitidos = (await chrome.storage.managed.get('shorts')).shorts === true;
+  document.documentElement.classList.toggle('sin-shorts', !permitidos);
+  revisa();
+};
+const toca = e => {
+  const a = e.composedPath().find(n => n.tagName === 'A' && n.href);
+  if (!permitidos && a && esShort(new URL(a.href).pathname)) { e.preventDefault(); e.stopImmediatePropagation(); }
+};
+for (const t of ['click', 'auxclick']) addEventListener(t, toca, true);
+for (const t of ['yt-navigate-start', 'yt-navigate-finish', 'popstate']) addEventListener(t, revisa, true);
+setInterval(revisa, 700);
+chrome.storage.onChanged.addListener((_, zona) => { if (zona === 'managed') lee(); });
+lee();
+X
+  escribir "$d/shorts.css" <<'X'
+.sin-shorts :is(ytd-reel-shelf-renderer, ytd-rich-shelf-renderer[is-shorts], ytm-reel-shelf-renderer,
+  grid-shelf-view-model:has(a[href^="/shorts/"]), ytd-rich-item-renderer:has(a[href^="/shorts/"]),
+  ytd-video-renderer:has(a[href^="/shorts/"]), ytd-compact-video-renderer:has(a[href^="/shorts/"]),
+  ytd-guide-entry-renderer:has(a[title="Shorts"]), ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+  yt-tab-shape[tab-title="Shorts"], a[href^="/shorts/"]) { display: none !important; }
 X
   # Los videos enlazados en la Prepa se abren insertados en una página propia: al instante, sin
   # cambiar los permisos y sin el resto de YouTube
@@ -858,9 +891,9 @@ web() {
   bloqueo=("javascript://*" "view-source:*" "chrome://flags" "chrome://dino" "chrome://welcome")
   libre=("${bloqueo[@]}" "chrome://*" "file://*") # lo que sigue cerrado aun sin bloqueo
   case $MODO_WEB in
-    aprobados) bloqueo=("*" "${bloqueo[@]}"); nota="Los demás sitios están bloqueados. Si necesitas otro, pídelo.";;
+    aprobados) bloqueo=("*" "${bloqueo[@]}" "youtube.com/shorts"); nota="Los demás sitios están bloqueados. Si necesitas otro, pídelo.";;
     abierto) bloqueo+=("chrome://*" "file://*" "${DISTRACCIONES[@]}"); buscar=true
-      nota="Puedes investigar en internet. Redes, juegos y videos fuera de la tarea están bloqueados.";;
+      nota="Puedes investigar en internet. Redes, juegos, series y los Shorts de YouTube están bloqueados.";;
     libre) bloqueo=("${libre[@]}"); buscar=true; nota="No hay páginas bloqueadas.";;
   esac
   if [[ $buscar == true ]]; then
@@ -873,10 +906,13 @@ $busca
 $enlaces  </nav>
 X
   videos
-  local ext; ext="\"$(extension);http://127.0.0.1:$PUERTO/ext/actualizar.xml\""
+  local ident ext shorts=false
+  ident=$(extension); ext="\"$ident;http://127.0.0.1:$PUERTO/ext/actualizar.xml\""
   if [[ -s /opt/monito/monito.crx ]]; then ext+=", \"$MONITO_EXT;file:///opt/monito/extension.xml\""; fi
+  if [[ $MODO_WEB == libre ]]; then shorts=true; fi
   escribir "$BASE" <<X
 {
+  "3rdparty": {"extensions": {"$ident": {"shorts": $shorts}}},
   "URLBlocklist": [$(json_lista "${bloqueo[@]}")
   ],
   "URLAllowlist": [$(json_lista "${permitidos[@]}")
@@ -1067,6 +1103,8 @@ class Sitios:
         politica["URLBlocklist"] = self.bloqueo()
         if self.hasta_libre:
             politica["DefaultSearchProviderEnabled"] = True
+            for ajustes in politica["3rdparty"]["extensions"].values():
+                ajustes["shorts"] = True
         # Si el cambio llega mientras Brave se está abriendo, Brave lo ignora hasta que haya
         # otro distinto. Una entrada inofensiva que cambia permite volver a avisarle.
         politica["URLAllowlist"] = list(dict.fromkeys(self.lista())) + [f"aviso-{self.vuelta}.invalid"]
@@ -1310,7 +1348,7 @@ DATOS = "/etc/pc-estudio/"
 ADMIN = "/usr/local/lib/pc-estudio/sitio-admin"
 MODOS = [
     ("abierto", "Internet abierto sin distracciones",
-     "Se puede investigar en cualquier página. Se bloquean redes, juegos y video. De YouTube, solo los videos de la tarea."),
+     "Se puede investigar en cualquier página. Se bloquean redes, juegos, series y los Shorts de YouTube."),
     ("aprobados", "Solo sitios aprobados", "Se bloquea todo, menos los sitios de tu lista."),
     ("libre", "Sin bloqueo", "Se abre cualquier página, también YouTube. Sigue el filtro de contenido para adultos."),
 ]
@@ -1440,7 +1478,7 @@ class Panel(Gtk.Window):
             caja.add(r)
         dos = Gtk.Box(spacing=18, homogeneous=True)
         self.permitidos = Lista("Permitir siempre", "También acepta el enlace de un video de YouTube.", "permitir", "quitar", self.revisa)
-        self.bloqueados = Lista("Bloquear además", "Se suman a las redes, juegos y video.", "bloquear", "desbloquear", self.revisa)
+        self.bloqueados = Lista("Bloquear además", "Se suman a las redes, juegos y series.", "bloquear", "desbloquear", self.revisa)
         dos.add(self.permitidos)
         dos.add(self.bloqueados)
         caja.pack_start(dos, True, True, 0)
