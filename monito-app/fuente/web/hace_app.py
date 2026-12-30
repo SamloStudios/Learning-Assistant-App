@@ -147,7 +147,7 @@ r("sig:null,abre:'',gasto","sig:null,abre:'',agenda:[],act:'',rev:null,libre:0,g
 r("'aclara','sig'].includes(k)","'aclara','sig','rev'].includes(k)")
 r("['acuerdo','trabajo','entrega','resultado','descanso'].includes(b.fase)","['acuerdo','trabajo','entrega','resultado','descanso','revision','libre'].includes(b.fase)")
 r("const salva=()=>{if(!inerte)pon(K,S)};","const salva=()=>{if(!inerte){apunta();pon(K,S)}};")
-r("const ponTarea=n=>{ocupado?.abort();S={...S,tarea:n,fase:'acuerdo',ayuda:null,bor:{},hechas:[],sel:'',propias:{},res:null,","""const ponTarea=n=>{ocupado?.abort();apunta();const id=n.url?actId(n.url):'t:'+n.titulo,a=S.agenda.find(x=>x.id===id)||nuevaAct(id,{url:n.url||'',titulo:n.titulo,cierra:cierre(n.pregunta)}),igual=a.tarea?.pregunta===n.pregunta;
+r("const ponTarea=n=>{ocupado?.abort();S={...S,tarea:n,fase:'acuerdo',ayuda:null,bor:{},hechas:[],sel:'',propias:{},res:null,","""const ponTarea=n=>{ocupado?.abort();const dejada=aparta();apunta();const id=n.url?actId(n.url):'t:'+n.titulo,a=S.agenda.find(x=>x.id===id)||nuevaAct(id,{url:n.url||'',titulo:n.titulo,cierra:cierre(n.pregunta)}),igual=a.tarea?.pregunta===n.pregunta;
  if(a.estado==='nueva')a.estado='curso';delete a.pre;if(igual)n={...a.tarea,titulo:n.titulo,rubrica:n.rubrica};
  S={...S,tarea:n,act:id,rev:null,fase:'acuerdo',ayuda:null,bor:{},hechas:igual?a.hechas||[]:[],sel:'',propias:igual?a.propias||{}:{},res:null,""")
 r("const n={titulo:g('mt').trim(),","const n={...(pre?.url||!pre&&T.url?{url:pre?.url||T.url}:{}),titulo:g('mt').trim(),")
@@ -188,6 +188,11 @@ r("solo_?'Tu tarea':'Vista del maestro'),","solo_?'Tu tarea':jefe?'Seguimiento d
 r(" el('form',{onsubmit:e=>{e.preventDefault();const g=i=>"," jefe&&el('div',{className:'preg',style:'display:grid;gap:10px;margin-bottom:22px'},el('p',{},'Aquí ves el avance del alumno, le mandas una tarea y pones el tope de gasto. Las páginas bloqueadas y la regla del tiempo libre se cambian en el Panel del maestro.'),el('div',{className:'fila'},bot('Abrir el Panel del maestro',()=>M.llama('panel').catch(x=>{$('avp2').textContent=x.error}),'p')),el('span',{id:'avp2',className:'av',role:'alert'})),\n jefe&&el('h3',{},'Mandar una tarea'),jefe&&el('p',{className:'nota',style:'margin-bottom:10px'},'Es opcional: las actividades del aula se anotan solas cuando el alumno las abre.'),\n el('form',{onsubmit:e=>{e.preventDefault();const g=i=>")
 r("$('tt').textContent=S.tarea.titulo;","$('tt').textContent=M&&!S.act&&S.fase==='acuerdo'?'Sin actividad abierta':S.tarea.titulo;")
 r("const jefe=M?.rol==='maestro',T=S.tarea,","const jefe=M?.rol==='maestro',T=jefe&&ejemplo()?{titulo:'',pregunta:'',rubrica:'',metas:[],pistas:[],tips:[]}:S.tarea,")
+r("di(elige('saludo'),'feliz');pinta();if(n.auto?.length)","di(elige('saludo'),'feliz');recupera(dejada);pinta();if(n.auto?.length)")
+r("if(n.auto?.length)preparaTarea()};","if(n.auto?.length&&S.fase==='acuerdo'&&!S.hechas.length)preparaTarea()};")
+r("if(S.tarea!==T||S.fase!=='acuerdo')return;for(const k of['metas','pistas','tips'])","if(S.tarea!==T||S.fase!=='acuerdo'){pinta();return}for(const k of['metas','pistas','tips'])")
+r("T[k]=l.slice(0,8)}\n S.sel=''","T[k]=l.slice(0,8)}\n if(o?.metas?.length)T.auto=[];S.sel=''")
+r("bot('Tengo una pregunta',()=>ayudar('duda'))),","bot('Tengo una pregunta',()=>ayudar('duda')),M&&bot('Cambiar de actividad',()=>$('bAgenda').click(),'t')),")
 # --- nombre del personaje: se elige la primera vez y se cambia en Ajustes
 i=s.index("<script>\n{");cab,js=s[:i],s[i:]
 js=re.sub(r"\bMoni\b",'{yo}',js)
