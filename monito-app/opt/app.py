@@ -461,10 +461,13 @@ class App(Gtk.Application):
                     pass
             contesta({"ok": True})
         elif op == "panel":  # el Panel del maestro es de pc-estudio y pide su propia contraseña
-            hay = os.path.exists("/usr/share/applications/pc-estudio-sitio.desktop")
-            if hay:
-                subprocess.Popen(["gtk-launch", "pc-estudio-sitio"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            contesta({"ok": True} if hay else {"ok": False, "error": "El Panel del maestro no está instalado en esta PC."})
+            try:
+                Gio.DesktopAppInfo.new("pc-estudio-sitio.desktop").launch([], None)
+                contesta({"ok": True})
+            except TypeError:  # PyGObject avisa así cuando el programa no existe
+                contesta({"ok": False, "error": "El Panel del maestro no está instalado en esta PC."})
+            except GLib.Error:
+                contesta({"ok": False, "error": "No pude abrirlo. Ábrelo desde el menú de aplicaciones: Panel del maestro."})
         elif op == "abre_url":
             url = str(d.get("url") or "")
             if url.startswith("https://"):  # Brave aplica además su lista de sitios permitidos
