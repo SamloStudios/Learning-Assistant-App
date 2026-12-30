@@ -30,24 +30,26 @@ let E={},oculto=false,encima=false,verBub=0,cuenta='',gesto='';
 const bot=(t,op,c='')=>{const b=document.createElement('button');b.textContent=t;b.className=c;b.onclick=()=>{encima=false;pinta();manda(op)};return b};
 const nota=t=>{const s=document.createElement('small');s.textContent=t;return s};
 const opciones=()=>{const m=[],dos=(...b)=>{const d=document.createElement('div');d.className='dos';d.append(...b);return d};
- if(E.espera){m.push(nota('Pon al frente la ventana con tu trabajo. Cuando esté lista, toca el botón.'),bot('Tomar captura','progreso','p'),nota('La imagen de esa ventana se envía a la IA por internet.'),bot('Cancelar','cancela_captura'));return m}
+ if(E.espera){m.push(nota('Pon al frente la ventana con tu trabajo. Cuando esté lista, toca el botón.'),bot('Tomar captura','progreso','p'),bot('Cancelar','cancela_captura'));return m}
  if(E.oferta){m.push(dos(bot('Sí, vamos','acepta','p'),bot('Ahora no','rechaza')));return m}
  if(E.desvio){m.push(dos(bot('Volver a mi tarea','vuelve','p'),bot('Sí me sirve','sirve')));return m}
  if(!encima)return m;
  if(E.listo===false){m.push(bot('Empezar','abre','p'));return m}
- if((E.fase==='trabajo'&&!E.pausa||E.fase==='entrega'||E.fase==='revision')&&!E.ocupado)m.push(bot('Mostrar mi progreso','progreso','p'),nota('La imagen de tu ventana al frente se envía a la IA por internet.'));
+ if((E.fase==='trabajo'&&!E.pausa||E.fase==='entrega'||E.fase==='revision')&&!E.ocupado)m.push(bot('Mostrar mi progreso','progreso','p'));
  if(E.fase==='trabajo'&&!E.pausa)m.push(dos(bot('Ya terminé','termine'),bot('Pausar','pausar')));
+ if(E.fase==='trabajo'&&!E.pausa&&!E.ocupado&&!E.ayuda)m.push(bot('Dame una pista','pista'));
  if(E.fase==='acuerdo')m.push(bot('Leer la tarea que tengo abierta','lee_activa'));
  m.push(dos(bot('Abrir la app','abre'),bot('Ocultar','oculta')));return m};
 // Solo lo dibujado recibe clics; lo transparente deja pasar el mouse a la ventana de abajo
 const zonas=()=>{const z=oculto?[$('lengua')]:[$('bub'),$('menu'),$('fig')];manda('zonas',{z:z.filter(e=>!e.hidden).map(e=>{const r=e.getBoundingClientRect();return[r.x|0,r.y|0,Math.ceil(r.width),Math.ceil(r.height)]}).concat(encima&&!oculto?[[17,$('menu').hidden?0:$('menu').getBoundingClientRect().y|0,266,innerHeight]]:[])})};
 let llave='';
-const pinta=()=>{$('caja').hidden=oculto;$('lengua').hidden=!oculto;$('moni').dataset.c=E.cara||'feliz';
+const LETRAS={atkinson:'Atkinson Hyperlegible Next',lexend:'Lexend',nunito:'Nunito',lora:'Lora',pixel:'Jersey 20'};
+const pinta=()=>{document.body.style.fontFamily='"'+(LETRAS[E.letra]||'Figtree')+'","DejaVu Sans",sans-serif';$('caja').hidden=oculto;$('lengua').hidden=!oculto;$('moni').dataset.c=E.cara||'feliz';
  $('bub').hidden=!(E.frase&&(Date.now()<verBub||encima||E.oferta||E.desvio));$('bub').textContent=E.frase||'';
- const l=JSON.stringify([encima,E.fase,E.pausa,E.ocupado,E.oferta,E.desvio,E.espera]);if(l!==llave){llave=l;const o=opciones();$('menu').replaceChildren(...o);$('menu').hidden=!o.length}
+ const l=JSON.stringify([encima,E.fase,E.pausa,E.ocupado,E.ayuda,E.listo,E.oferta,E.desvio,E.espera]);if(l!==llave){llave=l;const o=opciones();$('menu').replaceChildren(...o);$('menu').hidden=!o.length}
  hora();requestAnimationFrame(zonas)};
 const hora=()=>{const r=E.pausa?E.queda:(E.fin||0)-Date.now(),v=E.fase==='trabajo'||E.fase==='descanso'||E.fase==='libre',s=Math.ceil(Math.abs(r)/1000),t=v?(E.pausa?'Pausa ':'')+(r<=-1000?'+':'')+(s/60|0)+':'+String(s%60).padStart(2,'0'):'';
- $('hora').hidden=!t;$('hora').textContent=t+(E.hay&&t&&E.fase==='trabajo'?' · '+E.pct+'%':'');$('hora').className=r<0?'x':'';$('lengua').textContent=(E.nombre||'Didacta')+(t?' '+t:'')};
+ $('hora').hidden=!t;$('hora').textContent=t+(E.hay&&t&&E.fase==='trabajo'?' · '+E.pct+'%':'');$('hora').className=r<0?'x':'';$('lengua').textContent=E.oferta?'¿Empezamos esta actividad?':(E.nombre||'Didacta')+(t?' '+t:'')};
 const da=(g,ms)=>{gesto=g;$('fig').dataset.g=g;if(ms)setTimeout(()=>{if(gesto===g){gesto='';$('fig').dataset.g=''}},ms)};
 let tono=0;
 window.FLOTA={repinta:()=>{document.documentElement.style.background=(tono^=1)?'rgba(0,0,0,.004)':'transparent'},estado:n=>{const nueva=n.frase!==E.frase,fiesta=n.cara==='fiesta'&&E.cara!=='fiesta';E={...E,...n};if(nueva)verBub=Date.now()+Math.max(9000,(E.frase||'').length*90);if(fiesta)da('festeja',1600);pinta()},gesto:da,oculta:o=>{oculto=o;pinta()},encima:v=>{if(v!==encima){encima=v;pinta()}}};

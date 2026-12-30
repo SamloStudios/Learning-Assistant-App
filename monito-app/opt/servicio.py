@@ -244,6 +244,13 @@ def sitios(**pedido):
     return r
 
 
+def youtube():
+    try:
+        return bool(sitios(op="permitido", url="https://www.youtube.com/").get("permitido"))
+    except Falla:
+        return False
+
+
 def premio(d, uid=None):
     """Tiempo libre ganado. La regla (cada cuántas actividades y cuántos minutos) vive en el Panel del maestro."""
     p = {"cuenta": 0, "saldo": 0, "hasta": 0, "hechas": [], "cada": 1, "minutos": 60, **lee(f"{d}/premio.json", {})}
@@ -368,11 +375,13 @@ def atiende(p, uid, papel, nombre, manda, viva):
                 return {"hasta": ult["fin"]}
             if log.get("f", 0) <= ult["f"] or ahora - max(ult["fin"], SERVICIO_DESDE if ult["fin"] == 0 else 0) < TRABAJO_MIN * 60:
                 raise Falla("descanso", f"YouTube se abre después de {TRABAJO_MIN} minutos de trabajo y una meta mostrada")
+            antes = youtube()
             hasta = sitios(op="descanso", minutos=m).get("hasta") or ahora + m * 60
             escribe(r, {"fin": hasta, "f": log["f"]})
-        avisa(uid, "ext", {"tipo": "descanso", "hasta": hasta})
+        abre = not antes and youtube()  # falso si ya estaba abierto, o si el maestro lo bloqueó
+        avisa(uid, "ext", {"tipo": "descanso", "hasta": hasta, "abre": abre})
         programa_cierre(uid, hasta)
-        return {"hasta": hasta}
+        return {"hasta": hasta, "abre": abre}
     if op == "fin_descanso":
         with candado:
             r = f"{d}/descanso.json"
@@ -395,7 +404,7 @@ def atiende(p, uid, papel, nombre, manda, viva):
     if op == "terminada":  # la misma actividad cuenta una sola vez
         act = str(p.get("act") or "")[:300]
         metas = (lee(f"{d}/estado.json", {}).get("S") or {}).get("n") or 0
-        if not act or metas < 1:
+        if not act or metas < 1 and "/mod/quiz/" not in act:  # un cuestionario terminado cuenta por sí solo
             raise Falla("terminada", "Todavía no hay metas cumplidas")
         with candado:
             g = premio(d)
@@ -418,6 +427,7 @@ def atiende(p, uid, papel, nombre, manda, viva):
                 g["saldo"] -= m
                 escribe(f"{d}/premio.json", g)
                 programa_cierre(uid, g["hasta"])
+                avisa(uid, "ext", {"tipo": "descanso", "hasta": g["hasta"], "abre": False})
         return {"hasta": g["hasta"], **muestra(g)}
     if op == "fin_libre":  # lo que sobra vuelve al saldo
         with candado:

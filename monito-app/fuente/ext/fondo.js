@@ -1,4 +1,4 @@
-const HOST = 'mx.monito.puente';
+const HOST = 'mx.monito.puente', VERSION = chrome.runtime.getManifest().version;
 let puerto = null, portales = ['sep.gob.mx'], sig = 1;
 const espera = new Map(), clics = new Map(), ofrecidas = new Map();
 
@@ -55,7 +55,7 @@ const lee = async tab => {
   const texto = r.map(x => x.texto).filter((t, i, l) => t.length > 40 && l.indexOf(t) === i).join('\n\n').slice(0, 60000);
   const urls = new Set();
   const adjuntos = r.flatMap(x => x.adjuntos).filter(a => !urls.has(a.url) && urls.add(a.url)).slice(0, 12);
-  return { url: tab.url, moodle: !!principal.moodle || esActividad(tab.url), intento: !!principal.intento, hecha: !!principal.hecha, rubrica: principal.rubrica || '', medios: principal.medios || 0, titulo: principal.titulo || (tab.title || '').replace(/\s*\|[^|]*$/, '').replace(/^[^:]{1,40}:\s*/, '') || 'Actividad del aula', texto, adjuntos };
+  return { url: tab.url, moodle: !!principal.moodle || esActividad(tab.url), intento: !!principal.intento, hecha: !!principal.hecha, terminados: principal.terminados || 0, curso: principal.curso || '', rubrica: principal.rubrica || '', medios: principal.medios || 0, titulo: principal.titulo || (tab.title || '').replace(/\s*\|[^|]*$/, '').replace(/^[^:]{1,40}:\s*/, '') || 'Actividad del aula', texto, adjuntos };
 };
 const parece = p => {
   if (/no est[aá] disponible actualmente|not currently available/i.test(p.texto) || p.hecha || p.intento) return false;
@@ -98,7 +98,7 @@ async function evento(e) {
       if (/\.pdf($|\?)/i.test(tab.url)) { const d = await documento(tab.url); return aApp(d.ok ? { tipo: 'tarea', re: e.re, url: tab.url, titulo: d.nombre, texto: d.texto, adjuntos: [] } : { tipo: 'tarea', re: e.re, error: d.error }); }
       const p = await lee(tab);
       if (p.intento) return aApp({ tipo: 'tarea', re: e.re, error: 'Estás dentro del cuestionario y aquí no leo las preguntas. Si un tema se te complica, pregúntame por el tema.' });
-      if (p.texto.length < 40 && !p.adjuntos.length) return aApp({ tipo: 'tarea', re: e.re, error: p.medios ? 'Aquí las instrucciones vienen en una imagen o un video. Escríbelas con tus palabras en «Cambiar de tarea».' : 'En esta página no veo instrucciones. Abre la actividad y vuelve a intentarlo.' });
+      if (p.texto.length < 40 && !p.adjuntos.length && !esActividad(tab.url)) return aApp({ tipo: 'tarea', re: e.re, error: p.medios ? 'Aquí las instrucciones vienen en una imagen o un video. Escríbelas con tus palabras en «Cambiar de tarea».' : 'En esta página no veo instrucciones. Abre la actividad y vuelve a intentarlo.' });
       return aApp({ tipo: 'tarea', re: e.re, ...p });
     } catch { return aApp({ tipo: 'tarea', re: e.re, error: 'No pude leer esa página. Copia las instrucciones y pégalas.' }); }
   }
@@ -111,7 +111,8 @@ async function evento(e) {
     // Se retoma lo que quedó abierto en el descanso anterior
     const { guardadas = [] } = await chrome.storage.local.get('guardadas');
     await chrome.storage.local.set({ guardadas: [] });
-    const urls = guardadas.length ? guardadas : ['https://www.youtube.com/'];
+    // Con YouTube abierto todo el tiempo, o en el tiempo libre, solo se recupera lo que se había cerrado
+    const urls = guardadas.length ? guardadas : e.abre === false ? [] : ['https://www.youtube.com/'];
     for (const [i, url] of urls.slice(0, 5).entries()) abre((await chrome.tabs.create({ active: i === 0 })).id, url);
   }
   if (e.tipo === 'revisa_pestanas') await revisa();
@@ -119,6 +120,15 @@ async function evento(e) {
   if (e.tipo === 'que_sitio') { ultimo = ''; avisaSitio(); await todas(); }
   if (e.tipo === 'vuelve') await vuelveATarea();
 }
+// El video se guarda en el segundo donde iba
+const conMinuto = async t => {
+  const u = new URL(t.url);
+  if (u.pathname !== '/watch') return t.url;
+  const r = await Promise.race([chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => { const v = document.querySelector('video.html5-main-video,video'); return v && !document.querySelector('.ad-showing') ? Math.floor(v.currentTime) : 0; } }), new Promise(ok => setTimeout(ok, 1500))]).catch(() => null);
+  const s = r?.[0]?.result || 0;
+  if (s > 5) u.searchParams.set('t', s + 's');
+  return u.href;
+};
 // La política no cierra lo que ya está abierto: al terminar el descanso lo cierra la extensión
 async function revisa() {
   const tabs = (await chrome.tabs.query({})).filter(t => /^https?:/.test(t.url || ''));
@@ -127,7 +137,9 @@ async function revisa() {
   if (!cierra.length) return;
   // Para el siguiente descanso solo se guardan los videos
   const { guardadas = [] } = await chrome.storage.local.get('guardadas');
-  await chrome.storage.local.set({ guardadas: [...new Set([...cierra.map(t => t.url).filter(u => /^https:\/\/([\w-]+\.)*youtube\.com\//.test(u)), ...guardadas])].slice(0, 5) });
+  const videos = await Promise.all(cierra.filter(t => /^https:\/\/([\w-]+\.)*youtube\.com\//.test(t.url)).map(conMinuto));
+  const cual = u => { try { return new URL(u).searchParams.get('v') || u; } catch { return u; } }, ya = new Set(videos.map(cual));
+  await chrome.storage.local.set({ guardadas: [...new Set([...videos, ...guardadas.filter(u => !ya.has(cual(u)))])].slice(0, 5) });
   if (cierra.length >= (await chrome.tabs.query({})).length) await chrome.tabs.create({});
   await chrome.tabs.remove(cierra.map(t => t.id));
 }
@@ -135,10 +147,24 @@ async function revisa() {
 // ---- Avisar cuando se abre una tarea del portal ----
 const mira = async id => {
   let tab, p;
-  try { tab = await chrome.tabs.get(id); if (!esPortal(tab.url)) return; p = await lee(tab); } catch { return; /* la pestaña se cerró o cambió */ }
-  if (p.intento) return;
+  try { tab = await chrome.tabs.get(id); } catch { return; /* la pestaña se cerró */ }
+  if (!esPortal(tab.url)) return;
+  try { p = await lee(tab); } catch (e) {
+    console.warn('monito', e);
+    if (!esActividad(tab.url)) return;
+    // Aunque la página no se deje leer, la dirección basta para anotarla
+    p = { url: tab.url, moodle: true, titulo: (tab.title || '').replace(/\s*\|[^|]*$/, '').replace(/^[^:]{1,40}:\s*/, '') || 'Actividad del aula', texto: '', rubrica: '', adjuntos: [] };
+  }
+  if (p.intento) {
+    // De un intento solo se toma la dirección de su cuestionario y el nombre de la pestaña
+    const u = new URL(p.url), n = u.searchParams.get('cmid');
+    if (/\/mod\/quiz\/(attempt|summary)\.php$/.test(u.pathname) && /^\d+$/.test(n || '')) aApp({ tipo: 'en_intento', url: u.origin + u.pathname.replace(/\w+\.php$/, 'view.php') + '?id=' + n, titulo: (tab.title || '').replace(/\s*\|[^|]*$/, '').replace(/^[^:]{1,40}:\s*/, '').replace(/\s*\(?p[aá]gina \d+ de \d+\)?/i, '').trim().slice(0, 120) || 'Cuestionario del aula' });
+    return;
+  }
   const si = parece(p);
-  if (p.hecha) aApp({ tipo: 'aula', url: p.url });
+  if (p.hecha) aApp({ tipo: 'aula', url: p.url, n: p.terminados || 1 });
+  // La situación de aprendizaje puede estar en otra página del mismo curso: sirve de contexto para la IA
+  if (p.moodle && p.curso && !esActividad(p.url) && /situaci[oó]n(es)? de aprendizaje/i.test(p.titulo + '\n' + p.texto) && p.texto.length > 200) aApp({ tipo: 'contexto', curso: p.curso, titulo: p.titulo, texto: p.texto.slice(0, 30000) });
   if (p.moodle) aApp({ tipo: 'leida', titulo: p.titulo, como: p.hecha ? 'entregada' : si ? 'anotada' : esActividad(p.url) ? 'cerrada' : 'otra' });
   if (!si || Date.now() - (ofrecidas.get(tab.url) || 0) < 3e5) return;
   const r = await aApp({ tipo: 'parece_tarea', ...p });
@@ -161,10 +187,10 @@ const avisaSitio = () => {
     const u = t && /^https?:/.test(t.url || '') ? new URL(t.url) : null, propio = u && (u.hostname === '127.0.0.1' || esPortal(t.url));
     const sitio = u && !propio ? u.hostname.replace(/^www\./, '') : '', titulo = sitio ? (t.title || '').slice(0, 120) : '';
     const intento = !!u && esPortal(t.url) && /\/mod\/quiz\/(attempt|summary|review|startattempt)\.php$/.test(u.pathname);
-    const clave = sitio + titulo + intento;
+    const clave = '·' + sitio + titulo + intento;
     if (clave === ultimo) return;
     ultimo = clave;
-    aApp({ tipo: 'sitio', sitio, titulo, intento });
+    aApp({ tipo: 'sitio', sitio, titulo, intento, v: VERSION });
   }, 1000);
 };
 chrome.tabs.onActivated.addListener(avisaSitio);
@@ -201,6 +227,8 @@ chrome.tabs.onRemoved.addListener(id => { insiste.delete(id); clics.delete(id); 
 chrome.alarms.create('viva', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(conecta);
 chrome.runtime.onStartup.addListener(conecta);
+// Con la conexión abierta, Brave nunca la ve desocupada y dejaría la versión nueva para el siguiente inicio
+chrome.runtime.onUpdateAvailable.addListener(() => chrome.runtime.reload());
 chrome.runtime.onInstalled.addListener(async () => {
   conecta();
   // Las páginas del portal que ya estaban abiertas aún no tienen el aviso de clics

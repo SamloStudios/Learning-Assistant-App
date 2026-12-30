@@ -24,8 +24,15 @@ class H(BaseHTTPRequestHandler):
             r = {"distrae": "juegos" in t}
         elif "Saca la actividad" in t:
             r = {"titulo": "Actividad integradora 2: La célula", "instrucciones": "Elabora un cuadro comparativo de la célula animal y la vegetal." + (" DEL PDF" if "[Guía" in t else ""), "rubrica": "Claridad 40%", "es_tarea": True}
-        elif "parte la tarea" in t:
-            r = {"metas": ["Anotar cinco partes de cada célula", "Armar el cuadro"], "pistas": ["Empieza por lo que comparten"], "tips": ["Las plantas también respiran"]}
+        elif "arma un plan claro" in t:
+            r = {"situacion": "", "resumen": "Vas a comparar la célula animal y la vegetal.", "entrega": ["Un cuadro en Word o PDF"], "obligatorio": ["Cinco partes de cada célula", "Citar las fuentes"], "cuida": ["La claridad vale 40%"], "opcional": ["El video de repaso"],
+                 "metas": [{"t": "Anotar cinco partes de cada célula", "min": 15}, {"t": "Armar el cuadro comparativo", "min": 25}, {"t": "Citar las fuentes y revisar", "min": 10}], "pistas": ["Empieza por lo que comparten"], "tips": ["Las plantas también respiran"]}
+        elif "3 minutos sin escribir" in t:
+            r = {"mensaje": "Ya tienes el núcleo y la membrana. ¿Qué parte tiene la vegetal que la animal no?", "avance": 35, "claro": True}
+        elif "pide una pista" in t:
+            r = {"pista": "Fíjate en lo que le da color verde a las hojas."}
+        elif "Escribe frases nuevas" in t:
+            r = {"mitad": [], "final": [], "tiempo": [], "si": [], "pasos": ["Abre tu documento", "Haz dos listas", "Compáralas"]}
         else:
             r = {"mensaje": "ok", "tipo": "pregunta"}
         out = json.dumps(r, ensure_ascii=False)

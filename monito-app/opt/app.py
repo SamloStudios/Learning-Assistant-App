@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """Monito de estudio: ventana principal y monito flotante. Corre en la sesión del alumno (Xfce, X11)."""
-import json, os, socket, subprocess, sys, threading, time
+import ctypes, json, math, os, socket, subprocess, sys, threading, time
 
 os.environ["GDK_BACKEND"] = "x11"
 import cairo, gi
@@ -9,11 +9,37 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 gi.require_version("Wnck", "3.0")
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, WebKit2, Wnck
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo, WebKit2, Wnck
 
 RUTA = os.environ.get("MONITO_SOCKET", "/run/monito/app.sock")
 WEB = os.path.join(os.path.dirname(os.path.realpath(__file__)), "web")
 ANCHO, ALTO = 300, 560
+QUIETO, AUSENTE = 180, 300  # segundos sin teclado ni mouse: a los 3 minutos un consejo; a los 5 se cuenta como ausente
+LETRAS = {"figtree": "Barra A", "atkinson": "Barra B", "lexend": "Barra C", "nunito": "Barra D", "lora": "Barra E", "pixel": "Barra F"}  # opt/letras
+
+
+class Inactivo:
+    """Segundos desde la última tecla o movimiento del mouse, según el servidor X. No sabe qué se escribió."""
+
+    class Info(ctypes.Structure):
+        _fields_ = [("window", ctypes.c_ulong), ("state", ctypes.c_int), ("kind", ctypes.c_int), ("til", ctypes.c_ulong), ("idle", ctypes.c_ulong), ("mask", ctypes.c_ulong)]
+
+    def __init__(self):
+        self.d = None
+        try:
+            self.x, self.ss = ctypes.CDLL("libX11.so.6"), ctypes.CDLL("libXss.so.1")
+            self.x.XOpenDisplay.restype = self.x.XDefaultRootWindow.restype = ctypes.c_ulong
+            self.x.XOpenDisplay.argtypes, self.x.XDefaultRootWindow.argtypes = [ctypes.c_char_p], [ctypes.c_ulong]
+            self.ss.XScreenSaverQueryInfo.argtypes = [ctypes.c_ulong, ctypes.c_ulong, ctypes.POINTER(self.Info)]
+            self.i, self.d = self.Info(), self.x.XOpenDisplay(None)
+        except (OSError, AttributeError):
+            pass
+
+    def segundos(self):
+        if not self.d or not self.ss.XScreenSaverQueryInfo(self.d, self.x.XDefaultRootWindow(self.d), ctypes.byref(self.i)):
+            return 0
+        return self.i.idle / 1000
 
 
 def servicio(pedido, cada=None, corta=None, espera=150):
@@ -218,11 +244,191 @@ class Flota(Gtk.Window):
         return True
 
 
+class Barra(Gtk.Window):
+    """Barra de la actividad, arriba al centro, sobre todas las ventanas. Es solo dibujo: los clics la atraviesan."""
+
+    W, H = 520, 64
+
+    def __init__(self, app):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL, title="Barra de la actividad", decorated=False, resizable=False, skip_taskbar_hint=True,
+                         skip_pager_hint=True, accept_focus=False, app_paintable=True, type_hint=Gdk.WindowTypeHint.UTILITY)
+        self.app, self.val, self.alfa, self.cambio, self.gana, self.pts, self.reloj, self.fuera = app, 0.0, 0.0, 0.0, None, None, 0, False
+        self.set_keep_above(True)
+        self.stick()
+        self.set_default_size(self.W, self.H)
+        self.set_size_request(self.W, self.H)
+        if self.get_screen().get_rgba_visual():
+            self.set_visual(self.get_screen().get_rgba_visual())
+        self.connect("draw", self.pinta)
+        self.connect("delete-event", lambda *_: True)
+        self.connect("realize", lambda *_: self.get_window().input_shape_combine_region(cairo.Region(), 0, 0))
+        GLib.timeout_add(250, self.pulso)
+
+    def toca(self):
+        """Qué se muestra ahora: («meta» | «resto», segundos que faltan) o nada."""
+        e = self.app.ultimo
+        if not e.get("barra") or not e.get("listo") or e.get("tapa") or self.app.tomando or self.app.propia:
+            return None
+        f, falta = e.get("fase"), ((e.get("queda") or 0) if e.get("pausa") else (e.get("fin") or 0) - time.time() * 1000) / 1000
+        if f in ("trabajo", "entrega", "resultado"):
+            return ("meta", falta) if e.get("n") else None
+        if f in ("descanso", "libre") and 0 < falta <= (60 if f == "descanso" else 300):
+            return "resto", falta
+        return None
+
+    def pulso(self):
+        t = self.toca()
+        if t and not self.get_visible():
+            self.alfa = 0.0
+            self.show()
+            self.set_keep_above(True)
+        elif not t and self.get_visible() and (self.app.tomando or self.app.propia or self.alfa < 0.03):
+            self.hide()
+        p = self.app.ultimo.get("pts")
+        if p is not None and self.pts is not None and p > self.pts and self.app.ultimo.get("n"):
+            self.gana = (p - self.pts, time.monotonic())
+        self.pts = p if p is not None else self.pts
+        if self.get_visible():
+            a = (Gdk.Display.get_default().get_primary_monitor() or Gdk.Display.get_default().get_monitor(0)).get_workarea()
+            aqui = (a.x + (a.width - self.W) // 2, a.y + 6)
+            if self.get_position() != aqui:  # el panel de Xfce puede aparecer o moverse después
+                self.move(*aqui)
+            _, x, y = Gdk.Display.get_default().get_default_seat().get_pointer().get_position()
+            x0, y0 = self.get_position()
+            self.fuera = x0 - 10 <= x <= x0 + self.W + 10 and y0 - 10 <= y <= y0 + self.H + 10
+            if not self.reloj:
+                self.queue_draw()
+                if self.moviendo():
+                    self.reloj = GLib.timeout_add(33, self.cuadro)
+        return True
+
+    def meta(self):
+        t = self.toca()
+        if not t:
+            return self.val, 0.0
+        e = self.app.ultimo
+        v = (e.get("gen") or 0) / 100 if t[0] == "meta" else t[1] / (60 if e.get("fase") == "descanso" else 300)
+        return max(0.0, min(1.0, v)), 0.16 if self.fuera else 1.0
+
+    def brillo(self):  # un destello recorre la barra cada 9 segundos
+        return (time.monotonic() % 9) / 1.1
+
+    def texto(self):
+        """Alterna el título y el tiempo. Si queda poco, el tiempo se queda fijo."""
+        e, t = self.app.ultimo, self.toca()
+        if not t:
+            return self.dice if hasattr(self, "dice") else ("", False)
+        s = math.ceil(abs(t[1]))
+        hora = f"{s // 60}:{s % 60:02d}"
+        if t[0] == "resto":
+            return ("Tu descanso termina en " if e.get("fase") == "descanso" else "Tu tiempo libre termina en ") + hora, True
+        if self.gana and time.monotonic() - self.gana[1] < 5:
+            return f"¡Meta cumplida!  +{self.gana[0]} puntos", False
+        n, k, i = e.get("n") or 0, e.get("k") or 0, e.get("i") or 0
+        if e.get("fase") == "trabajo" and (t[1] <= 120 or time.monotonic() % 18 > 11):
+            if e.get("pausa"):
+                return "En pausa, quedan " + hora, False
+            return (f"Quedan {hora}" if t[1] > 0 else f"Tiempo extra {hora}") + (f"  ·  Meta {i} de {n}" if i else ""), t[1] <= 120
+        return f"{e.get('titulo') or 'Tu actividad'}  ·  {k} de {n}", False
+
+    def moviendo(self):
+        v, a = self.meta()
+        return abs(v - self.val) > 0.002 or abs(a - self.alfa) > 0.02 or self.brillo() < 1 or time.monotonic() - self.cambio < 0.4
+
+    def cuadro(self):
+        v, a = self.meta()
+        self.val += (v - self.val) * 0.09
+        self.alfa += (a - self.alfa) * 0.16
+        self.queue_draw()
+        if self.moviendo() and self.get_visible():
+            return True
+        self.val, self.alfa, self.reloj = v, a, 0
+        return False
+
+    @staticmethod
+    def caja(c, x, y, w, h, r):
+        r = min(r, w / 2, h / 2)
+        c.new_sub_path()
+        c.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+        c.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+        c.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+        c.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
+        c.close_path()
+
+    def pinta(self, _, c):
+        c.set_operator(cairo.OPERATOR_SOURCE)
+        c.set_source_rgba(0, 0, 0, 0)
+        c.paint()
+        c.set_operator(cairo.OPERATOR_OVER)
+        dice = self.texto()
+        if dice[0][:10] != getattr(self, "dice", ("",))[0][:10]:
+            self.cambio = time.monotonic()
+        self.dice = dice
+        c.push_group()
+        c.translate(0, -14 * (1 - min(1, self.alfa * 1.2)))  # entra desde arriba
+        self.caja(c, 1, 1, self.W - 2, self.H - 2, 14)
+        c.set_source_rgba(0.03, 0.07, 0.06, 0.5)
+        c.fill()
+        # Texto con sombra, para leerse sobre cualquier ventana
+        l = PangoCairo.create_layout(c)
+        l.set_font_description(Pango.FontDescription.from_string(f"{LETRAS.get(self.app.ultimo.get('letra'), 'Barra A')}, DejaVu Sans Bold 12"))
+        l.set_width((self.W - 40) * Pango.SCALE)
+        l.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        l.set_alignment(Pango.Alignment.CENTER)
+        l.set_text(dice[0], -1)
+        ver = min(1, (time.monotonic() - self.cambio) / 0.35)
+        alto = l.get_pixel_size()[1]
+        for dx, color in ((1.4, (0, 0, 0, 0.75 * ver)), (0, (1, 0.8, 0.45, ver) if dice[1] else (1, 1, 1, ver))):
+            c.move_to(20 + dx, 19 - alto / 2 + dx)
+            c.set_source_rgba(*color)
+            PangoCairo.show_layout(c, l)
+        # Barra con una marca por meta
+        x, y, w, h = 18, 36, self.W - 36, 15
+        self.caja(c, x - 2, y - 2, w + 4, h + 4, 6)
+        c.set_source_rgba(0, 0, 0, 0.62)
+        c.fill()
+        c.save()
+        self.caja(c, x, y, w, h, 4)
+        c.clip()
+        c.set_source_rgba(1, 1, 1, 0.13)
+        c.paint()
+        lleno = w * self.val
+        alto_, bajo = ((1, 0.78, 0.42), (0.86, 0.42, 0.12)) if dice[1] else ((0.62, 0.95, 0.66), (0.16, 0.62, 0.40))
+        g = cairo.LinearGradient(0, y, 0, y + h)
+        g.add_color_stop_rgb(0, *alto_)
+        g.add_color_stop_rgb(1, *bajo)
+        c.rectangle(x, y, lleno, h)
+        c.set_source(g)
+        c.fill()
+        c.rectangle(x, y + 2, lleno, 3)
+        c.set_source_rgba(1, 1, 1, 0.35)
+        c.fill()
+        b = self.brillo()
+        if b < 1:
+            bx = x - 60 + (lleno + 120) * b
+            g = cairo.LinearGradient(bx - 40, 0, bx + 40, 0)
+            for p, o in ((0, 0), (0.5, 0.6), (1, 0)):
+                g.add_color_stop_rgba(p, 1, 1, 1, o)
+            c.rectangle(x, y, lleno, h)
+            c.set_source(g)
+            c.fill()
+        n = (self.app.ultimo.get("n") or 0) if self.toca() and self.toca()[0] == "meta" else 0
+        c.set_source_rgba(0, 0, 0, 0.6)
+        for i in range(1, n):
+            c.rectangle(x + w * i / n - 1, y, 2, h)
+        c.fill()
+        c.restore()
+        c.pop_group_to_source()
+        c.paint_with_alpha(max(0, min(1, self.alfa)))
+        return False
+
+
 class App(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="mx.monito.Estudio", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.add_main_option("fondo", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE, "Empieza solo con el monito flotante", None)
-        self.ventana = self.flota = None
+        self.ventana = self.flota = self.barra = None
+        self.propia, self.dormido, self.inactivo = False, False, Inactivo()
         self.ultimo, self.cortes, self.esperas, self.sig, self.activa, self.espera, self.tomando, self.intento = {}, {}, {}, 1, None, False, False, False
 
     def do_command_line(self, linea):
@@ -250,6 +456,11 @@ class App(Gtk.Application):
             self.quit()
             return
         alcance = WebKit2.WebContext.new_ephemeral()
+        try:
+            with open(os.path.join(os.path.dirname(WEB), "extension.xml"), encoding="utf-8") as f:
+                ini["extension"] = f.read().split('.crx" version="')[1].split('"')[0]
+        except (OSError, IndexError):
+            pass
         with open(f"{WEB}/puente.js", encoding="utf-8") as f:
             guion = f.read().replace("__INI__", json.dumps(ini).replace("</", "<\\/"))
         self.alumno = ini["rol"] == "alumno"
@@ -264,6 +475,8 @@ class App(Gtk.Application):
         if self.alumno:
             self.flota = Flota(self, alcance)
             self.flota.show_all()
+            self.barra = Barra(self)
+            GLib.timeout_add_seconds(5, self.mira_quieto)
             p = Wnck.Screen.get_default()
             p.connect("active-window-changed", self.cambia_activa)
             threading.Thread(target=self.escucha, daemon=True).start()
@@ -289,7 +502,7 @@ class App(Gtk.Application):
         v = pantalla.get_active_window()
         # Con la app al frente sobra el flotante: ahí ya está el personaje
         if self.flota and not self.tomando:
-            propia = bool(v and v.get_pid() == os.getpid() and self.ventana.is_visible())
+            propia = self.propia = bool(v and v.get_pid() == os.getpid() and self.ventana.is_visible())
             if propia and not self.espera:
                 self.flota.hide()
             elif not propia and not self.flota.get_visible():
@@ -311,8 +524,29 @@ class App(Gtk.Application):
         if self.intento and titulo.endswith("Brave"):
             self.moni(f"aviso({json.dumps('Esa ventana muestra las preguntas del cuestionario y no las reviso. Cuéntame qué tema te cuesta y lo vemos.')})")
             return
+        self.fotografia((x, y, w, h), lambda url: self.pon_espera(True) if not url else (self.moni(f"progreso({json.dumps(url)},{json.dumps(titulo)})"), self.ultimo.get("fase") == "entrega" and self.muestra()))
+
+    def mira_quieto(self):
+        """Un consejo si deja de escribir en OnlyOffice. Una sola captura por pausa: no hay otra hasta que se mueva."""
+        s = self.inactivo.segundos()
+        if s < 10:
+            self.dormido = False
+        if self.dormido or not QUIETO <= s < AUSENTE or not self.ultimo.get("afk") or self.tomando or self.espera:
+            return True
+        v = Wnck.Screen.get_default().get_active_window()
+        titulo = (v.get_name() or "") if v else ""
+        if not v or v.is_minimized() or "onlyoffice" not in (titulo + (v.get_class_group_name() or "")).lower().replace("desktopeditors", "onlyoffice"):
+            return True
+        self.dormido = True
+        self.fotografia(v.get_client_window_geometry(), lambda url: self.moni(f"quieto({json.dumps(url or '')},{json.dumps(titulo)})"))
+        return True
+
+    def fotografia(self, donde, listo):
+        """Captura una zona de la pantalla sin el monito ni la barra encima."""
+        x, y, w, h = donde
         self.tomando = True
         self.flota.hide()
+        self.barra.hide()
 
         def toma():
             raiz = Gdk.get_default_root_window()
@@ -322,15 +556,13 @@ class App(Gtk.Application):
             self.tomando = False
             self.flota.vuelve()
             if not pb:
-                self.pon_espera(True)
+                listo("")
                 return False
             e = min(1, 1400 / max(pb.get_width(), pb.get_height()))
             if e < 1:
                 pb = pb.scale_simple(int(pb.get_width() * e), int(pb.get_height() * e), GdkPixbuf.InterpType.BILINEAR)
             _, b = pb.save_to_bufferv("jpeg", ["quality"], ["80"])
-            self.moni(f"progreso({json.dumps('data:image/jpeg;base64,' + GLib.base64_encode(b))},{json.dumps(titulo)})")
-            if self.ultimo.get("fase") == "entrega":
-                self.muestra()
+            listo("data:image/jpeg;base64," + GLib.base64_encode(b))
             return False
 
         GLib.timeout_add(260, toma)  # tiempo para que la pantalla se redibuje sin el monito
@@ -359,6 +591,8 @@ class App(Gtk.Application):
             self.muestra()
         elif op == "pausar":
             self.moni("pausar()")
+        elif op == "pista":
+            self.moni("pista()")
         elif op == "sirve":
             self.moni("sirve()")
         elif op == "vuelve":
@@ -418,11 +652,15 @@ class App(Gtk.Application):
             self.moni(f"ofrece({json.dumps(e)})")
         elif t == "leida":
             self.moni(f"leida({json.dumps({k: str(e.get(k) or '')[:160] for k in ('titulo', 'como')})})")
+        elif t == "contexto":
+            self.moni(f"contexto({json.dumps({k: str(e.get(k) or '')[:30000] for k in ('curso', 'titulo', 'texto')})})")
+        elif t == "en_intento":
+            self.moni(f"enIntentoDe({json.dumps({k: str(e.get(k) or '')[:500] for k in ('url', 'titulo')})})")
         elif t == "aula":
-            self.moni(f"enAula({json.dumps(str(e.get('url') or '')[:500])})")
+            self.moni(f"enAula({json.dumps(str(e.get('url') or '')[:500])},{max(1, int(e.get('n') or 1))})")
         elif t == "sitio":
             self.intento = bool(e.get("intento"))
-            self.moni(f"sitio({json.dumps({k: str(e.get(k) or '')[:120] for k in ('sitio', 'titulo')})})")
+            self.moni(f"sitio({json.dumps({k: str(e.get(k) or '')[:120] for k in ('sitio', 'titulo')} | {'intento': self.intento, 'v': str(e.get('v') or '')[:20]})})")
         elif t == "aviso":
             self.moni(f"aviso({json.dumps(str(e.get('texto'))[:300])})")
         elif t == "ordenes":
