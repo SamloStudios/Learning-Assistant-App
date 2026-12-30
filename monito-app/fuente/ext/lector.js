@@ -1,17 +1,19 @@
 // Se ejecuta dentro de una página para leer su texto y sus documentos.
 // En Moodle deja fuera lo que no es la tarea: entregas, calificaciones, comentarios y mensajes de otros.
 (() => {
-  const moodle = !!document.querySelector('body[id^="page-mod-"],body[id^="page-course-"],body[id^="page-my-"]');
+  const hoja = /\/mod\/(\w+)\/(\w+)\.php$/.exec(location.pathname) || [];
+  const moodle = !!hoja[1] || !!document.querySelector('body[id^="page-mod-"],body[id^="page-course-"],body[id^="page-my-"]');
   const zona = moodle && (document.querySelector('#region-main') || document.querySelector('[role=main]'));
   const discusion = document.body.id === 'page-mod-forum-discuss';
   const primero = zona && discusion && zona.querySelector('.forumpost .post-content-container,.forumpost .posting,.forumpost');
   const raiz = primero || zona || document.querySelector('main,[role=main],article') || document.body;
-  const cuestionario = /^page-mod-quiz-(\w+)/.exec(document.body.id)?.[1];
+  // Manda la dirección: hay aulas que cambian el identificador de la página de inicio y parecía un intento
+  const cuestionario = hoja[1] === 'quiz' ? hoja[2] : /^page-mod-quiz-(\w+)/.exec(document.body.id)?.[1];
   // Las preguntas y las respuestas de un cuestionario no se leen nunca
   if (cuestionario && cuestionario !== 'view') return { url: location.href, moodle, intento: true, titulo: '', texto: '', rubrica: '', adjuntos: [], medios: 0 };
   const limpio = t => (t || '').trim().replace(/\s+/g, ' ');
 
-  const AJENO = '.submissionstatustable,.submissionsummarytable,.submissionlinks,.feedback,.feedbacktable,.quizattemptsummary,.quizattempt,.continuebutton,' +
+  const AJENO = '.que,.submissionstatustable,.submissionsummarytable,.submissionlinks,.feedback,.feedbacktable,.quizattemptsummary,.quizattempt,.continuebutton,' +
     '.discussion-list,.forumheaderlist,.forumpost .forumpost,.comment-ctrl,.comment-area,.userpicture,.activity-navigation,.completion-info,' +
     '[data-region="completion-info"],form,.accesshide,.sr-only,.visually-hidden';
   const ajeno = moodle ? [...raiz.querySelectorAll(AJENO)] : [];
@@ -75,10 +77,12 @@
   const nombres = [...document.querySelectorAll('h1,h2,h3,.breadcrumb li:last-child')].map(h => limpio(h.innerText)).filter(t => t && pestana.includes(llano(t))).sort((a, b) => (pestana.lastIndexOf(llano(b)) + llano(b).length) - (pestana.lastIndexOf(llano(a)) + llano(a).length) || b.length - a.length);
   const titulo = (moodle && nombres[0]) || limpio(document.querySelector('h1')?.innerText) || document.title.replace(/\s*\|[^|]*$/, '').replace(/^[^:]{1,40}:\s*/, '') || document.title;
   // En un cuestionario, lo que sigue a las instrucciones son los intentos y la calificación del alumno
-  let hecha = !!raiz.querySelector('.submissionstatussubmitted');
+  let terminados = 0, hecha = !!raiz.querySelector('.submissionstatussubmitted');
   if (cuestionario) {
-    const corte = texto.search(/^\s*(calificaci[oó]n m[aá]s alta: ?\d|su calificaci[oó]n|sus intentos|resumen de sus intentos|highest grade: ?\d|your attempts|summary of your previous)/im);
-    hecha = /(^|\n)\s*((estado|estatus|status|state)\s*:?\s*)?(terminado|finished)\b/i.test(corte < 0 ? '' : texto.slice(corte)) || !!raiz.querySelector('.quizattemptsummary .statedetails');
+    const corte = texto.search(/^\s*(calificaci[oó]n m[aá]s alta: ?\d|(su|tu) calificaci[oó]n|(sus|tus) intentos|(resumen de )?(sus |tus )?intentos (previos|anteriores)|resumen de (sus|tus) intentos|highest grade: ?\d|your attempts|summary of your (previous )?attempts)/im);
+    const fin = [...(corte < 0 ? '' : texto.slice(corte)).matchAll(/(?:^|[\n\t])[ \t]*(?:(?:estado|estatus|status|state)\s*:?\s*)?(?:terminado|finalizado|finished)\b/gi)].length;
+    terminados = Math.max(fin, raiz.querySelectorAll('.quizattemptsummary .statedetails').length);
+    hecha = terminados > 0;
     if (corte >= 0) texto = texto.slice(0, corte);
     texto = 'Cuestionario que se contesta en el aula.\n' + texto.trim();
   }
@@ -96,5 +100,5 @@
     }
   }
   texto = [...plazos.filter(p => !texto.includes(p)), texto.replace(/\n{3,}/g, '\n\n').trim()].join('\n');
-  return { url: location.href, moodle, titulo: titulo.slice(0, 160), texto: texto.slice(0, 60000), adjuntos: adjuntos.slice(0, 12), rubrica, hecha, medios: raiz.querySelectorAll('img[src*="pluginfile"],video,iframe').length };
+  return { url: location.href, moodle, titulo: titulo.slice(0, 160), texto: texto.slice(0, 60000), adjuntos: adjuntos.slice(0, 12), rubrica, hecha, terminados, curso: /(?:^|\s)course-(\d+)/.exec(document.body.className)?.[1] || '', medios: raiz.querySelectorAll('img[src*="pluginfile"],video,iframe').length };
 })();

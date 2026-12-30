@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Monito de estudio</title>
+<meta name="claude:search" content="Prototipo de una app de estudio en español. El alumno acuerda una meta pequeña y un tiempo con un personaje ilustrado, estudiante de veterinaria con mascotas, trabaja con temporizador y pausa, pide ayuda por pasos, muestra su avance con texto o capturas y toma descansos. Una revisión de progreso a media meta actualiza una barra de avance. Tiene tope mensual de gasto de IA. Panel verde oscuro con el personaje y el tiempo, y panel blanco de trabajo. Parecido a un temporizador Pomodoro con acompañante.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&family=Figtree:wght@400..800&family=Lexend:wght@400..800&family=Lora:wght@400..700&family=Nunito:wght@400..800&family=Jersey+20&display=swap">
+<style>/*ESTILO*/</style></head><body>
+<div id="app">
+<section id="esc" aria-label="Tu acompañante y tu tiempo">
+<header><h1 id="tt"></h1><div class="fila" style="flex:none;gap:4px"><button id="bPausa" class="i" hidden></button><button id="bAgenda" class="i"></button><button id="bAjustes" class="i"></button><button id="bMaestro" class="t">Maestro</button></div></header>
+<div id="bub" aria-live="polite"></div>
+<!--MONI-->
+<div id="tiempo"><div class="f"><div id="reloj" role="timer"></div><div id="etq"></div></div><div class="pista"><i id="barra"></i></div><div id="gen" hidden><div class="f"><span id="gent"></span><b id="genp"></b></div><div class="pista"><i id="genb"></i></div></div></div>
+<div id="avz" hidden><div class="f"><span>Avance de tu meta</span><b id="avp"></b></div><div class="pista"><i id="avb"></i></div></div></section>
+<main id="lado"><div id="marcas"></div><div id="panel"></div></main>
+</div>
+<dialog id="dm" aria-labelledby="dmt"></dialog>
+<div id="pausa" role="dialog" aria-labelledby="pt" hidden><div id="pm" aria-hidden="true"></div><h2 id="pt">En pausa</h2><p id="pq"></p><button class="p" id="volvi">Ya volví</button></div>
+<div id="otra" hidden><h2>La app está abierta en otra ventana</h2><button class="p" id="aqui">Usarla aquí</button></div>
+<script>/*APP*/</script></body></html>

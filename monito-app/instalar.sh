@@ -8,7 +8,7 @@ AQUI=$(cd "$(dirname "$0")" && pwd)
 LIB=/opt/monito ETC=/etc/monito VAR=/var/lib/monito
 ID=fgccpknfdfamnllggpifaifaaihcjlen HOST=mx.monito.puente
 HOSTS=(/etc/opt/chrome/native-messaging-hosts /etc/chromium/native-messaging-hosts /etc/brave/native-messaging-hosts)
-PAQ=(python3 python3-venv python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-wnck-3.0 poppler-utils)
+PAQ=(python3 python3-venv python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-wnck-3.0 poppler-utils libxss1 fontconfig)
 fallo() { echo "✗ $*" >&2; exit 1; }
 (( EUID == 0 )) || fallo "Ejecútalo con sudo"
 accion="" todo="" alumnos=() maestros=() portales=()
@@ -46,6 +46,9 @@ X
     install -m 644 "$AQUI/requisitos.txt" "$LIB/requisitos.txt"
   fi
   chmod -R go-w,a+rX "$LIB"
+  # La barra de la actividad usa las mismas letras que la app
+  rm -rf /usr/share/fonts/monito; install -d -m 755 /usr/share/fonts/monito; install -m 644 "$AQUI"/opt/letras/*.ttf /usr/share/fonts/monito/
+  fc-cache /usr/share/fonts/monito >/dev/null 2>&1 || true
   install -d -m 750 -o root -g monito "$ETC"
   python3 -I - "$ETC/config.json" "${alumnos[*]}" "${maestros[*]}" "${portales[*]}" <<'X'
 import json, sys
@@ -138,7 +141,7 @@ quitar() {
   local h; for h in "${HOSTS[@]}"; do rm -f "$h/$HOST.json"; done
   rm -f /etc/systemd/system/monito.service /etc/systemd/system/multi-user.target.wants/monito.service /etc/xdg/autostart/monito.desktop /usr/share/applications/monito.desktop \
     /usr/share/icons/hicolor/256x256/apps/monito.png /usr/local/bin/monito /usr/local/sbin/monito-clave
-  rm -rf /opt/monito
+  rm -rf /opt/monito /usr/share/fonts/monito
   if [[ $todo == si ]]; then rm -rf /etc/monito /var/lib/monito; userdel monito 2>/dev/null || true; fi
   if systemd_vivo; then systemctl daemon-reload; fi
   echo "✓ Monito quitado"
