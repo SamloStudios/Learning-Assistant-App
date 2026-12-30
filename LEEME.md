@@ -29,9 +29,9 @@ sudo pc-estudio --verificar           # comprueba los bloqueos
 
 Ábrelo con el candado abierto de la barra del alumno o desde el menú de tu cuenta. Cualquiera puede verlo, pero guardar pide la contraseña del administrador. Los cambios se notan en unos segundos, sin reiniciar; las pestañas ya abiertas siguen abiertas.
 
-- **Internet abierto sin distracciones** (el modo normal): se puede investigar en cualquier página, con Google. Se bloquean redes, chats, juegos, apuestas y video. De YouTube, solo los videos de la tarea.
+- **Internet abierto sin distracciones** (el modo normal): se puede investigar en cualquier página, con Google. Se bloquean redes, chats, juegos, apuestas y series. YouTube está abierto, sin Shorts. Para volver a cerrarlo, escribe `youtube.com` en "Bloquear además".
 - **Solo sitios aprobados:** se bloquea todo, menos `SITIOS` y lo que permitas en el panel.
-- **Sin bloqueo:** se abre todo, también YouTube. Sigue el filtro 1.1.1.3 de contenido para adultos.
+- **Sin bloqueo:** se abre todo, también los Shorts. Sigue el filtro 1.1.1.3 de contenido para adultos.
 - **Tiempo libre:** por cada actividad terminada, 1 hora con todas las páginas abiertas. Eliges cuántas actividades y cuánto tiempo, o lo desactivas. La app del monito confirma las actividades y lleva el saldo, que se puede acumular; cada petición abre 4 horas como máximo. Se cierra solo al vencer.
 - **Permitir siempre / Bloquear además:** agrega o quita sitios. Vale el dominio completo con sus subdominios. De YouTube acepta enlaces de videos o listas, y los agrega a "Videos de la tarea".
 
@@ -41,7 +41,7 @@ Lo mismo con comandos: `sudo pc-estudio --modo abierto` (o `aprobados`, `libre`)
 
 ## Descansos y enlaces de la Prepa
 
-- La app del monito abre los sitios de `SITIOS_DESCANSO` (YouTube) solo durante un descanso, 15 minutos como máximo.
+- La app del monito abre los sitios de `SITIOS_DESCANSO` (YouTube) durante un descanso, 15 minutos como máximo. Solo hace falta en "Solo sitios aprobados" o si bloqueaste YouTube.
 - Los videos de YouTube enlazados en la Prepa se abren en una página propia, solo con ese video.
 - En modo "Solo sitios aprobados", cualquier otro enlace tocado en la Prepa se abre por 2 horas, salvo redes, juegos y video.
 - Todo se cierra solo al vencer, al reiniciar o si la app se detiene. La cuenta del alumno no puede pedirlo por su cuenta.
@@ -60,12 +60,13 @@ Lo mismo con comandos: `sudo pc-estudio --modo abierto` (o `aprobados`, `libre`)
 - Las recomendaciones se limitan al mismo canal del video, también en los insertados en Khan Academy, Canva o la Prepa. Lo hace una extensión que el alumno no puede quitar.
 - Pega el enlace de un video o de una lista de reproducción en `VIDEOS` y ejecuta `--web`.
 - Para permitir un canal, haz una lista de reproducción con sus videos.
-- youtube.com está bloqueado, salvo en los descansos o en el modo sin bloqueo, pero se ven los videos insertados en Khan Academy y Prepa en Línea. Canva, Prezi y Google Docs también pueden insertar videos; con `YOUTUBE_INSERTADO="no"` se cierra todo, incluidos los de Khan Academy.
+- Los Shorts se quitan de la portada, del menú y de los canales, y no se abren aunque se escriba su dirección. Vuelven en el tiempo libre y en el modo sin bloqueo. Si YouTube cambia su diseño, puede volver a verse alguna miniatura, pero no se abrirá.
+- En "Solo sitios aprobados", youtube.com está bloqueado fuera de los descansos, pero se ven los videos insertados en Khan Academy y Prepa en Línea. Canva, Prezi y Google Docs también pueden insertar videos; con `YOUTUBE_INSERTADO="no"` se cierra todo, incluidos los de Khan Academy.
 
 ## Qué deberías intentar como alumno
 
 - Entrar al aula, al correo, a Canva y a Office, y abrir un video de la tarea. **Es lo que no pude probar sin internet abierto.**
-- Abrir youtube.com, una red social o un juego.
+- Abrir un Short de YouTube, una red social o un juego.
 - Abrir una terminal con Ctrl+Alt+T o Alt+F2, o entrar en Ctrl+Alt+F3.
 - Descargar un AppImage y ejecutarlo, instalar algo o conectar una memoria USB.
 
